@@ -11,6 +11,7 @@
   --font: 'Zen Kaku Gothic New', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
   --dot: 'DotGothic16', ui-monospace, monospace;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+  --halo: rgba(244,244,243,.92);
   color-scheme: light;
 }
 [data-theme="dark"] {
@@ -20,12 +21,15 @@
   --glass-bg: linear-gradient(180deg, rgba(255,255,255,calc(var(--ga) * .22)) 0%, rgba(255,255,255,calc(var(--gb) * .2)) 100%), rgba(20,20,21,.34);
   --glass-edge: inset 0 1px 0 rgba(255,255,255,.14), inset 0 0 0 1px rgba(255,255,255,.06), 0 12px 32px rgba(0,0,0,.36);
   --panel: rgba(20,20,21,.92); --scrim: rgba(0,0,0,.5); --sheet: rgba(24,24,26,.96);
+  --halo: rgba(15,15,16,.92);
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background: var(--bg); }
-body { font-family: var(--font); color: var(--text); font-feature-settings: 'tnum'; line-height: 1.5; line-break: strict; overflow: hidden; }
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; font-family: var(--font); color: var(--text); font-feature-settings: 'tnum'; line-height: 1.5; line-break: strict; overflow: hidden; }
 button, input, select, textarea { font: inherit; color: inherit; }
+input, textarea, select, [contenteditable] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+img { -webkit-user-drag: none; }
 button { cursor: pointer; border: none; background: none; padding: 0; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 h1, h2, p { margin: 0; }
@@ -281,3 +285,10 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .trow .tt2 > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .trow .tt2 small { display: block; font-size: 12px; font-weight: 400; color: var(--sub); margin-top: 2px; }
 .trow.is-done .tt2 small { color: var(--muted); }
+
+/* 背景の写真の上に直接のる文字は、写真が濃くても読めるように縁取りをつける */
+.view > .label, .view > .datehead, .view > .between, .view > .row, .view > .hint, .onb > .muted, .onb > h1, .onb > .lead, .onb > .check {
+  text-shadow: 0 0 2px var(--halo), 0 0 6px var(--halo), 0 0 12px var(--halo), 0 0 20px var(--halo);
+}
+.view > .label span, .view > .label span:last-child, .view > .datehead .muted, .view > .hint { color: var(--sub); }
+.month .legend { margin: 0; padding: 10px 4px 2px; border-top: 1px solid var(--line); color: var(--text); }
