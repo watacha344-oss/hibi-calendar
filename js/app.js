@@ -7,26 +7,27 @@ import { exportICS, parseICS } from './ics.js';
 
 const uid = Store.uid;
 let S = Store.load();
-const persist = () => Store.save(S);
+let ver = 0; // データが変わるたびに増やす（AIの提案の計算をむだにくり返さないため）
+const persist = () => { ver++; Store.save(S); };
 const TODAY = () => T.today();
 
 const ui = {
   tab: 0, prevTab: 0, sched: 'month', study: 'week', todo: 'plan', ai: 'plan',
   month: TODAY().slice(0, 8) + '01', day: TODAY(), week: TODAY(), sday: TODAY(),
-  showDone: false, draft: null, aiDate: null, swapFrom: null, sheet: null,
+  showDone: false, draft: null, aiDate: null, swapFrom: null, proposals: {}, propCache: null,
 };
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-// ---------- アイコン（線1.7、24の枠） ----------
+// ---------- アイコン（線1.7〜1.8、24の枠） ----------
 const sv = (d, w = 18, sw = 1.8) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
   menu: sv('<path d="M4 7h16M4 12h11M4 17h16"/>', 20),
   left: sv('<path d="M15 6l-6 6 6 6"/>'), right: sv('<path d="M9 6l6 6-6 6"/>'),
   plus: sv('<path d="M12 5v14M5 12h14"/>', 22, 2), close: sv('<path d="M6 6l12 12M18 6L6 18"/>'),
   pen: sv('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>', 18, 1.7),
-  check: sv('<path d="M4 12l5 5L20 6"/>', 14, 2.4), more: sv('<path d="M9 6l6 6-6 6"/>', 18),
+  check: sv('<path d="M4 12l5 5L20 6"/>', 14, 2.4),
   grip: '<svg width="14" height="18" viewBox="0 0 14 18" aria-hidden="true"><g fill="currentColor"><circle cx="4" cy="4" r="1.4"/><circle cx="10" cy="4" r="1.4"/><circle cx="4" cy="9" r="1.4"/><circle cx="10" cy="9" r="1.4"/><circle cx="4" cy="14" r="1.4"/><circle cx="10" cy="14" r="1.4"/></g></svg>',
   alert: sv('<path d="M12 8v5M12 16.5v.01"/><circle cx="12" cy="12" r="9"/>', 14, 2.2),
 };
@@ -37,12 +38,23 @@ const TAB_ICONS = [
   sv('<path d="M12 5a5.5 5.5 0 0 0-3.3 9.9c.55.45.8 1 .8 1.6V18h5v-1.5c0-.6.25-1.15.8-1.6A5.5 5.5 0 0 0 12 5Z"/><path d="M10 20.8h4"/><path class="bar1" d="M10.3 9.5h3.4"/><path class="bar2" d="M10.8 12h2.4"/><path class="rays" d="M12 1.2v1.6M4 4.2l1.1 1.1M20 4.2l-1.1 1.1M1.6 10.5h1.6M20.8 10.5h1.6"/>', 26, 1.7),
 ];
 
-// ---------- 表示の部品 ----------
+// ---------- 表記（日付・時刻・長さは1つの書き方にそろえる） ----------
 const wdName = (d) => t('wd')[T.weekday(d)];
 const md = (d) => (getLang() === 'en' ? `${wdName(d)} ${+d.slice(5, 7)}/${+d.slice(8)}` : `${+d.slice(5, 7)}/${+d.slice(8)}（${wdName(d)}）`);
 const mdShort = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
 const relDay = (d) => (d === TODAY() ? t('today') : md(d));
+const hm = (m) => T.toHM(m);
+function fmtDur(min) {
+  const h = Math.floor(min / 60), m = Math.round(min % 60);
+  if (!h) return t('dur_m', { m });
+  return m ? t('dur_hm', { h, m }) : t('dur_h', { h });
+}
+function timeRange(e) {
+  if (e.allDay) return AI.isMultiDay(e) ? `${t('all_day')}・${mdShort(e.date)}〜${mdShort(e.endDate)}` : t('all_day');
+  return AI.isOvernight(e) ? `${e.start}〜${t('next_day')}${e.end}` : `${e.start}〜${e.end}`;
+}
 
+// ---------- 部品 ----------
 function header(title, right = '') {
   return `<div class="hdr"><button class="icon-btn glass" data-act="menu" aria-label="${t('menu_open')}">${I.menu}</button><h1>${esc(title)}</h1>${right}</div>`;
 }
@@ -51,36 +63,48 @@ function seg(key, opts, cur, full = false) {
 }
 const navs = (a, b, la, lb) => `<div class="navs"><button class="round glass" data-act="${a}" aria-label="${la}">${I.left}</button><button class="round glass" data-act="${b}" aria-label="${lb}">${I.right}</button></div>`;
 const fab = (act, label) => `<button class="fab" data-act="${act}" aria-label="${label}" title="${label}">${I.plus}</button>`;
-function dateHead(d, extra = '', act = ['d-prev', 'd-next']) {
-  return `<div class="datehead"><div class="f1"><span class="big dot">${+d.slice(8)}</span><span style="font-size:15px;font-weight:500">${t('wd_long')[T.weekday(d)]}</span><span class="muted" style="font-size:13px">${t('month_name')[+d.slice(5, 7) - 1]}</span>${extra}</div>${navs(act[0], act[1], t('prev_day'), t('next_day'))}</div>`;
+const todayBtn = (act, isNow) => `<button class="btn-pill glass" data-act="${act}" ${isNow ? 'aria-disabled="true"' : ''}>${t('today')}</button>`;
+const bar = (ratio) => `<div class="bar"><i style="transform:scaleX(${Math.max(0, Math.min(1, ratio)).toFixed(3)})"></i></div>`;
+function dateHead(d, extra, prev, next, todayAct) {
+  return `<div class="datehead"><div class="f1"><span class="fs40 dot">${+d.slice(8)}</span><span class="fs15 w5">${t('wd_long')[T.weekday(d)]}</span><span class="fs13 muted">${t('month_name')[+d.slice(5, 7) - 1]}</span>${extra || ''}</div>${todayAct ? todayBtn(todayAct, d === TODAY()) : ''}${navs(prev, next, t('prev_day'), t('next_day'))}</div>`;
 }
 
 // ---------- 予定：月 ----------
 function viewMonth() {
   const m0 = T.parseYMD(ui.month);
-  const cells = T.monthGrid(m0.getFullYear(), m0.getMonth(), S.settings.weekStart);
+  const ws = S.settings.weekStart;
+  const cells = T.monthGrid(m0.getFullYear(), m0.getMonth(), ws);
   const rows = cells.length / 7;
-  const wd = Array.from({ length: 7 }, (_, i) => t('wd')[(S.settings.weekStart + i) % 7]);
+  const wd = Array.from({ length: 7 }, (_, i) => t('wd')[(ws + i) % 7]);
   const today = TODAY();
   const examsBy = {};
   for (const x of S.exams) (examsBy[x.date] ||= []).push(x);
-  const grid = cells.map((d) => {
+  const max = rows > 5 ? 2 : 3;
+  const grid = cells.map((d, idx) => {
     const out = d.slice(0, 7) !== ui.month.slice(0, 7);
     const w = T.weekday(d);
+    const col = idx % 7;
     const evs = AI.eventsOn(S, d).filter((e) => e.kind !== 'habit');
-    const ex = examsBy[d] || [];
-    const chips = [...ex.map((x) => `<span class="chip x">${esc(x.subject)}</span>`), ...evs.map((e) => `<span class="chip">${esc(e.title)}</span>`)];
-    const max = rows > 5 ? 2 : 3;
+    const chips = [];
+    for (const e of evs) {
+      if (AI.isMultiDay(e)) {
+        const s = d === e.date || col === 0, en = d === e.endDate || col === 6;
+        chips.push(`<span class="chip span${s ? ' s' : ''}${en ? ' e' : ''}${s ? '' : ' c'}">${esc(e.title)}</span>`);
+      } else chips.push(`<span class="chip">${esc(e.title)}</span>`);
+    }
+    for (const x of examsBy[d] || []) chips.push(`<span class="chip x">${esc(x.subject)}</span>`);
     const shown = chips.slice(0, max).join('') + (chips.length > max ? `<span class="chip more">+${chips.length - max}</span>` : '');
     return `<button class="cell${out ? ' out' : ''}${w === 0 || w === 6 ? ' we' : ''}${d === today ? ' today' : ''}" data-act="cell" data-d="${d}" aria-label="${md(d)}"><span class="n">${+d.slice(8)}</span>${shown}</button>`;
   }).join('');
+  const isNow = ui.month.slice(0, 7) === today.slice(0, 7);
   return {
     fill: true,
     html: header(t('tab_sched'), seg('sched', [['month', t('month')], ['day', t('day')]], 'month')) +
-      `<div class="datehead"><div class="f1"><span class="big dot">${+ui.month.slice(5, 7)}</span><span style="font-size:15px;font-weight:500">${getLang() === 'en' ? t('month_name')[+ui.month.slice(5, 7) - 1] : '月'}</span><span class="muted" style="font-size:13px">${ui.month.slice(0, 4)}</span></div>
-       <button class="btn-pill glass" data-act="m-today">${t('today')}</button>${navs('m-prev', 'm-next', t('prev_month'), t('next_month'))}</div>
-       <div class="glass month grow"><div class="wdays">${wd.map((x) => `<span>${x}</span>`).join('')}</div><div class="mgrid" style="grid-template-rows:repeat(${rows},minmax(0,1fr))">${grid}</div>
-       <div class="legend"><span><i></i>${t('legend_plan')}</span><span><i class="x"></i>${t('legend_exam')}</span></div></div>`,
+      `<div class="datehead"><div class="f1"><span class="fs40 dot">${+ui.month.slice(5, 7)}</span><span class="fs15 w5">${getLang() === 'en' ? t('month_name')[+ui.month.slice(5, 7) - 1] : '月'}</span><span class="fs13 muted">${ui.month.slice(0, 4)}</span></div>
+       ${todayBtn('m-today', isNow)}${navs('m-prev', 'm-next', t('prev_month'), t('next_month'))}</div>
+       <div class="glass month grow" data-swipe="month"><div class="wdays">${wd.map((x) => `<span>${x}</span>`).join('')}</div>
+       <div class="mgrid" style="grid-template-rows:repeat(${rows},minmax(0,1fr))">${grid}</div>
+       <div class="legend"><span><i></i>${t('legend_plan')}</span><span><i class="span"></i>${t('legend_span')}</span><span><i class="x"></i>${t('legend_exam')}</span></div></div>`,
     after: fab('ev-new', t('add_event')),
   };
 }
@@ -96,32 +120,42 @@ function viewDay() {
     return `<button data-act="d-pick" data-d="${x}" ${x === d ? 'aria-current="date"' : ''} aria-label="${md(x)}"><span>${wdName(x)}</span><b>${+x.slice(8)}</b>${has ? '<i class="mk"></i>' : '<i></i>'}</button>`;
   }).join('');
   const evs = AI.eventsOn(S, d);
-  const timed = evs.filter((e) => !e.allDay);
-  const ticks = Array.from({ length: H1 - H0 }, (_, i) => `<span class="vline" style="left:${i * HW}px"></span><span class="tick" style="left:${i * HW}px">${H0 + i}:00</span>`).join('');
-  const lanes = []; // 重なる予定は段を分ける
-  const blocks = timed.map((e) => {
-    const s = T.toMin(e.start), en = Math.max(T.toMin(e.end), s + 15);
+  const carried = AI.carriedOver(S, d);
+  const now = d === TODAY() ? T.nowMin() : -1;
+  const items = [
+    ...carried.map((e) => ({ e, s: 0, en: T.toMin(e.end) })),
+    ...evs.filter((e) => !e.allDay).map((e) => ({ e, s: T.toMin(e.start), en: AI.isOvernight(e) ? 1440 : Math.max(T.toMin(e.end), T.toMin(e.start) + 15) })),
+  ].sort((a, b) => a.s - b.s);
+  const lanes = [];
+  for (const it of items) {
     let lane = 0;
-    while (lanes[lane] && lanes[lane] > s) lane++;
-    lanes[lane] = en;
-    return { e, s, en, lane };
-  });
-  const nl = Math.max(1, lanes.length);
-  const lh = nl > 1 ? Math.floor(88 / nl) : 88;
-  const tl = blocks.map(({ e, s, en, lane }) => `<button class="blk${e.kind === 'plan' || e.kind === 'todo' ? ' strong' : ''}" data-act="ev-open" data-id="${e.id}" data-d="${d}" style="left:${(s / 60 - H0) * HW + 2}px;width:${Math.max(40, ((en - s) / 60) * HW - 4)}px;top:${36 + lane * lh}px;height:${lh - 4}px"><b>${esc(e.title)}</b><small>${e.start}〜${e.end}</small></button>`).join('');
-  let now = '';
-  if (d === TODAY()) {
-    const x = (T.nowMin() / 60 - H0) * HW;
-    if (x > 0) now = `<span class="nowline" style="left:${x}px"></span><span class="nowtag" style="left:${x - 18}px">${T.toHM(T.nowMin())}</span>`;
+    while (lanes[lane] && lanes[lane] > it.s) lane++;
+    lanes[lane] = it.en;
+    it.lane = lane;
   }
-  const scrollTo = d === TODAY() ? Math.max(0, (T.nowMin() / 60 - H0 - 1) * HW) : (blocks[0] ? (blocks[0].s / 60 - H0 - 0.5) * HW : 2 * HW);
-  const list = evs.length ? evs.map((e) => `<button class="lrow" data-act="ev-open" data-id="${e.id}" data-d="${d}"><span class="tm">${e.allDay ? t('all_day') : e.start}</span><span class="tt">${esc(e.title)}</span><span class="pl">${esc(e.place || '')}</span></button>`).join('') : `<div class="empty">${t('no_events')}</div>`;
+  const nl = Math.max(1, lanes.length);
+  const lh = Math.floor(88 / nl);
+  const ticks = Array.from({ length: H1 - H0 }, (_, i) => `<span class="vline" style="left:${i * HW}px"></span><span class="tick" style="left:${i * HW}px">${T.pad(H0 + i)}:00</span>`).join('');
+  const x = (m) => (Math.max(m, H0 * 60) / 60 - H0) * HW;
+  const tl = items.filter((it) => it.en > H0 * 60).map(({ e, s, en, lane }) => {
+    const live = now >= s && now < en;
+    return `<button class="blk${live ? ' now' : ''}" data-act="ev-open" data-id="${e.id}" data-d="${d}" style="left:${x(s) + 2}px;width:${Math.max(44, x(en) - x(s) - 4)}px;top:${36 + lane * lh}px;height:${lh - 4}px"><span class="stick"><b>${esc(e.title)}</b><small>${timeRange(e)}</small></span></button>`;
+  }).join('');
+  let nowHtml = '';
+  if (now > H0 * 60) {
+    const nx = x(now);
+    nowHtml = `<span class="nowline" style="left:${nx}px"></span><span class="nowtag" style="left:${nx - 18}px">${hm(now)}</span>`;
+  }
+  const first = items.find((it) => it.en > H0 * 60);
+  const scrollTo = now > 0 ? Math.max(0, x(now) - HW) : (first ? Math.max(0, x(first.s) - HW / 2) : 2 * HW);
+  const all = [...carried, ...evs];
+  const list = all.length ? all.map((e) => `<button class="lrow" data-act="ev-open" data-id="${e.id}" data-d="${d}"><span class="tm">${carried.includes(e) ? `〜${e.end}` : (e.allDay ? t('all_day') : e.start)}</span><span class="tt ell">${esc(e.title)}</span><span class="pl ell">${esc(e.place || (AI.isMultiDay(e) ? `〜${mdShort(e.endDate)}` : ''))}</span></button>`).join('') : `<div class="empty">${t('no_events')}</div>`;
   return {
-    html: header(t('tab_sched'), seg('sched', [['month', t('month')], ['day', t('day')]], 'day')) + dateHead(d) +
+    html: header(t('tab_sched'), seg('sched', [['month', t('month')], ['day', t('day')]], 'day')) + dateHead(d, '', 'd-prev', 'd-next', 'd-today') +
       `<div class="wstrip glass">${strip}</div>
-       <div class="glass tlcard"><div class="hscroll" data-scroll="${Math.round(scrollTo)}"><div class="tl" style="width:${(H1 - H0) * HW}px;height:${40 + 88}px">${ticks}${tl}${now}</div></div></div>
-       <div class="label"><span>${t('day_events')}</span><span>${t('n_items', { n: evs.length })}</span></div>
-       <div class="glass pad-x list">${list}</div>`,
+       <div class="glass tlcard"><div class="hscroll" data-k="daytl" data-scroll="${Math.round(scrollTo)}"><div class="tl" style="width:${(H1 - H0) * HW}px;height:128px">${ticks}${tl}${nowHtml}</div></div></div>
+       <div class="label"><span>${t('day_events')}</span><span>${t('n_items', { n: all.length })}</span></div>
+       <div class="glass pad-x list" data-swipe="day">${list}</div>`,
     after: fab('ev-new', t('add_event')),
   };
 }
@@ -133,92 +167,104 @@ function subjectProgress(subject) {
     const subs = td.subs || [];
     if (subs.length) { b += subs.length; a += subs.filter((s) => s.done || td.done).length; } else { b += 1; a += td.done ? 1 : 0; }
   }
-  return b ? Math.round((a / b) * 100) : 0;
+  return b ? a / b : 0;
 }
+const blockMin = (b) => T.toMin(b.end) - T.toMin(b.start);
 function viewStudyWeek() {
   const ws = T.startOfWeek(ui.week, S.settings.weekStart);
   const days = Array.from({ length: 7 }, (_, i) => T.addDays(ws, i));
   const today = TODAY();
   const x = AI.nextExam(S, today);
-  const left = x ? T.dayDiff(today, x.date) : null;
   let wkAll = 0, wkDone = 0;
   const cols = days.map((d) => {
     const blocks = S.studyPlan.filter((b) => b.date === d && b.kind === 'study');
-    blocks.forEach((b) => { const m = T.toMin(b.end) - T.toMin(b.start); wkAll += m; if (b.done) wkDone += m; });
+    blocks.forEach((b) => { wkAll += blockMin(b); if (b.done) wkDone += blockMin(b); });
     const groups = {};
     for (const b of blocks) {
       const k = b.todoId + ':' + (b.subId || '') + (b.part === 'repeat2' ? 'r' : '');
       (groups[k] ||= { title: (b.subject ? b.subject + ' ' : '') + (b.label || b.title), min: 0, done: true, rep: b.part === 'repeat2' });
-      groups[k].min += T.toMin(b.end) - T.toMin(b.start);
+      groups[k].min += blockMin(b);
       groups[k].done = groups[k].done && !!b.done;
     }
     const ex = S.exams.filter((e) => e.date === d).map((e) => `<div class="fitem x"><b>${esc(e.subject)}</b><small>${t('exam')}</small></div>`);
-    const items = Object.values(groups).map((g) => `<div class="fitem${g.done ? ' d' : ''}"><b>${esc(g.title)}${g.rep ? ' ' + t('repeat2') : ''}</b><small>${fmtMin(g.min)}</small></div>`);
-    const dues = S.todos.filter((td) => td.area === 'study' && !td.done && td.due === d && !blocks.length).map((td) => `<div class="fitem"><b>${esc(td.subject + ' ' + td.title)}</b><small>${t('due')}</small></div>`);
+    const items = Object.values(groups).map((g) => `<div class="fitem${g.done ? ' d' : ''}"><b>${esc(g.title)}${g.rep ? ' ' + t('repeat2') : ''}</b><small>${fmtDur(g.min)}</small></div>`);
+    const dues = blocks.length ? [] : S.todos.filter((td) => td.area === 'study' && !td.done && td.due === d).map((td) => `<div class="fitem"><b>${esc(td.subject + ' ' + td.title)}</b><small>${t('due')}</small></div>`);
     const all = [...ex, ...items, ...dues];
     const tag = d === today ? t('is_today') : (d < today && blocks.length && blocks.every((b) => b.done) ? t('done') : '');
-    return `<button class="fcol${d === today ? ' today' : ''}" data-act="sd-open" data-d="${d}" style="text-align:left"><div class="fh"><span class="dot">${+d.slice(8)}</span><span style="font-size:13px;font-weight:500">${wdName(d)}</span><span class="tag">${tag}</span></div>${all.join('') || `<div class="hint" style="padding:12px">${t('nothing')}</div>`}</button>`;
+    return `<button class="fcol${d === today ? ' today' : ''}" data-act="sd-open" data-d="${d}"><div class="fh"><span class="dot">${+d.slice(8)}</span><span class="fs13 w5">${wdName(d)}</span><span class="tag">${tag}</span></div>${all.join('') || `<div class="fnone">${t('nothing')}</div>`}</button>`;
   }).join('');
-  const examCard = x ? `<div class="glass pad f15"><div class="sub" style="font-size:13px">${t('exam_until', { s: esc(x.subject) })}</div>
-      <div style="display:flex;align-items:baseline;gap:4px;margin-top:6px"><span class="big-num dot">${left}</span><span style="font-size:15px;font-weight:500">${t('days')}</span></div>
-      <div class="bar" style="margin-top:16px"><i style="width:${subjectProgress(x.subject)}%"></i></div><div class="hint" style="margin-top:8px">${t('done_ratio', { p: subjectProgress(x.subject) })}</div></div>`
-    : `<button class="glass pad f15" data-act="exam-new" style="text-align:left"><div class="sub" style="font-size:13px">${t('no_exam')}</div><div style="font-size:15px;font-weight:700;margin-top:8px">${t('add_exam')}</div></button>`;
+  const examCard = x ? `<div class="glass pad f15"><div class="fs13 sub">${t('exam_until', { s: esc(x.subject) })}</div>
+      <div class="row mt8" style="gap:4px;align-items:baseline"><span class="fs56 dot">${T.dayDiff(today, x.date)}</span><span class="fs15 w5">${t('days')}</span></div>
+      <div class="mt16">${bar(subjectProgress(x.subject))}</div><div class="hint mt8">${t('done_ratio', { p: Math.round(subjectProgress(x.subject) * 100) })}</div></div>`
+    : `<button class="glass pad f15" data-act="exam-new"><div class="fs13 sub">${t('no_exam')}</div><div class="fs15 w7 mt8">${t('add_exam')}</div></button>`;
+  const exams = AI.upcomingExams(S, today);
+  const examRow = exams.length ? `<div class="examrow"><span class="fs13 w5">${t('exams')}</span>${exams.map((e) => `<span class="examchip">${esc(e.subject)}<span class="sub">${md(e.date)}</span></span>`).join('')}<button class="btn-pill glass" data-act="exam-new">${t('edit_exams')}</button></div>` : '';
   return {
     html: header(t('tab_study'), seg('study', [['week', t('week')], ['day', t('day')]], 'week')) +
       `<div class="cols stretch">${examCard}
-        <div class="glass pad f1" style="display:flex;flex-direction:column;justify-content:space-between"><div class="sub" style="font-size:13px">${t('week_study')}</div>
-        <div><div style="font-size:30px;font-weight:700;line-height:1">${(wkDone / 60).toFixed(1)}<span style="font-size:14px;font-weight:500;margin-left:2px">${t('hours')}</span></div><div class="hint" style="margin-top:8px">${t('planned', { h: (wkAll / 60).toFixed(1) })}</div></div></div></div>
-       <div class="between"><div style="font-size:15px;font-weight:700">${mdShort(days[0])}〜${mdShort(days[6])}</div>${navs('w-prev', 'w-next', t('prev_week'), t('next_week'))}</div>
-       <div class="glass flowcard" style="margin-top:-8px"><div class="hscroll" style="flex:1" data-scroll="${Math.max(0, (days.indexOf(today) - 0.3) * 148)}"><div class="flow">${cols}</div></div></div>`,
+        <div class="glass pad f1 col" style="justify-content:space-between"><div class="fs13 sub">${t('week_study')}</div>
+        <div><div class="fs22 w7">${fmtDur(wkDone)}</div><div class="hint mt8">${t('planned', { d: fmtDur(wkAll) })}</div></div></div></div>
+       ${examRow}
+       <div class="between"><div class="fs17 w7">${mdShort(days[0])}〜${mdShort(days[6])}</div>${navs('w-prev', 'w-next', t('prev_week'), t('next_week'))}</div>
+       <div class="glass flowcard" style="margin-top:-8px" data-swipe="week"><div class="hscroll" style="flex:1" data-k="flow" data-scroll="${Math.max(0, (days.indexOf(today) - 0.3) * 148)}"><div class="flow">${cols}</div></div></div>`,
     after: fab('exam-new', t('add_exam')),
   };
 }
-const fmtMin = (m) => (m >= 60 ? (m / 60).toFixed(m % 60 ? 1 : 0) + t('hours') : m + t('min'));
 
 // ---------- 勉強：1日 ----------
+function unitName(s) {
+  const main = (s.subject ? s.subject + ' ' : '') + (s.label || s.title || '');
+  const part = s.part === 'repeat2' ? t('repeat2') : (s.part || '');
+  return [main, [s.label ? s.title : '', part].filter(Boolean).join(' ')];
+}
 function viewStudyDay() {
   const d = ui.sday;
   const blocks = S.studyPlan.filter((b) => b.date === d).sort((a, b) => a.start.localeCompare(b.start));
   const test = AI.isTestWeek(S, d);
-  const extra = `<span class="muted" style="font-size:12px">${test ? t('test_mode') : t('normal_mode')}</span>`;
-  const head = header(t('tab_study'), seg('study', [['week', t('week')], ['day', t('day')]], 'day')) + dateHead(d, extra, ['sd-prev', 'sd-next']);
+  const extra = `<span class="fs12 muted">${test ? t('test_mode') : t('normal_mode')}</span>`;
+  const head = header(t('tab_study'), seg('study', [['week', t('week')], ['day', t('day')]], 'day')) + dateHead(d, extra, 'sd-prev', 'sd-next', 'sd-today');
   if (!blocks.length) {
-    return { html: head + `<div class="glass pad" style="text-align:center;display:flex;flex-direction:column;gap:16px;align-items:center;padding:32px 20px"><div class="sub">${t('no_plan')}</div><button class="btn primary" data-act="go-ai">${t('make_plan')}</button></div>`, after: fab('exam-new', t('add_exam')) };
+    return { html: head + `<div class="glass pad" data-swipe="sday"><div class="empty">${t('no_plan')}<button class="btn primary" data-act="go-ai">${t('make_plan')}</button></div></div>`, after: fab('exam-new', t('add_exam')) };
   }
   const now = d === TODAY() ? T.nowMin() : -1;
   const studies = blocks.filter((b) => b.kind === 'study');
   const cur = studies.find((b) => !b.done && T.toMin(b.end) > now) || null;
   const isNow = cur && now >= T.toMin(cur.start);
-  const curCard = cur ? `<div class="glass pad row"><div class="f1"><div class="sub" style="font-size:13px">${t(isNow ? 'now_slot' : 'next_slot', { a: cur.start, b: cur.end })}</div><div style="font-size:18px;font-weight:700;margin-top:4px">${esc(unitName(cur)[0])} <span style="font-size:13px;font-weight:500" class="sub">${esc(unitName(cur)[1])}</span></div></div><button class="btn sm primary" data-act="slot-done" data-id="${cur.id}">${t('mark_done')}</button></div>` : '';
+  const curCard = cur ? `<div class="glass pad row"><div class="f1"><div class="fs13 sub">${t(isNow ? 'now_slot' : 'next_slot', { a: cur.start, b: cur.end })}</div><div class="fs17 w7 mt4">${esc(unitName(cur)[0])} <span class="fs13 w4 sub">${esc(unitName(cur)[1])}</span></div></div><button class="btn sm primary" data-act="slot-done" data-id="${cur.id}">${t('mark_done')}</button></div>` : '';
   const SW = 112;
-  const t0 = T.toMin(blocks[0].start);
-  const tl = blocks.map((b, i) => {
-    const cls = b.kind === 'break' ? 'rest' : (b.done ? 'done' : (cur && b.id === cur.id ? 'strong' : ''));
-    const w = b.kind === 'break' ? 56 : SW - 6;
-    return { b, cls, w };
-  });
   let x = 0;
-  const tlh = tl.map(({ b, cls, w }) => { const h = `<span class="tick" style="left:${x}px">${b.start}</span><button class="blk ${cls}" data-act="slot-toggle" data-id="${b.id}" style="left:${x}px;top:24px;width:${w}px;height:120px"><b>${esc(b.kind === 'break' ? t('break') : unitName(b)[0])}</b><small>${esc(b.kind === 'break' ? (T.toMin(b.end) - T.toMin(b.start)) + t('min') : unitName(b)[1])}</small></button>`; x += w + 6; return h; }).join('');
+  const tlh = blocks.map((b) => {
+    const cls = b.kind === 'break' ? 'rest' : (b.done ? 'done' : (cur && b.id === cur.id ? 'now' : ''));
+    const w = b.kind === 'break' ? 56 : SW - 6;
+    const [a, sub] = b.kind === 'break' ? [t('break'), fmtDur(blockMin(b))] : unitName(b);
+    const h = `<span class="tick" style="left:${x}px">${b.start}</span><button class="blk ${cls}" data-act="slot-toggle" data-id="${b.id}" style="left:${x}px;top:24px;width:${w}px;height:120px"><span class="stick"><b>${esc(a)}</b><small>${esc(sub)}</small></span></button>`;
+    x += w + 6;
+    return h;
+  }).join('');
   const bySub = {};
-  for (const b of studies) { const k = b.subject || b.title; (bySub[k] ||= { done: 0, all: 0 }); const m = T.toMin(b.end) - T.toMin(b.start); bySub[k].all += m; if (b.done) bySub[k].done += m; }
-  const bars = Object.entries(bySub).map(([k, v]) => `<div class="sbar"><b>${esc(k)}</b><div class="bar"><i style="width:${(v.done / v.all) * 100}%"></i></div><small>${v.done} / ${v.all}${t('min')}</small></div>`).join('');
-  const leftMin = studies.filter((b) => !b.done).reduce((a, b) => a + T.toMin(b.end) - T.toMin(b.start), 0);
-  const curIdx = cur ? tl.findIndex((z) => z.b.id === cur.id) : 0;
-  void t0;
+  for (const b of studies) { const k = b.subject || b.title; (bySub[k] ||= { done: 0, all: 0 }); bySub[k].all += blockMin(b); if (b.done) bySub[k].done += blockMin(b); }
+  const bars = Object.entries(bySub).map(([k, v]) => `<div class="sbar"><b>${esc(k)}</b>${bar(v.done / v.all)}<small>${v.done} / ${fmtDur(v.all)}</small></div>`).join('');
+  const leftMin = studies.filter((b) => !b.done).reduce((a, b) => a + blockMin(b), 0);
+  const curIdx = cur ? blocks.findIndex((b) => b.id === cur.id) : 0;
   return {
     html: head + curCard +
-      `<div class="glass tlcard"><div class="hscroll" data-scroll="${Math.max(0, curIdx - 1) * SW}"><div class="tl" style="width:${x}px;height:144px">${tlh}</div></div></div>
-       <div class="cols stretch"><div class="glass f15" style="padding:16px 20px"><div class="sub" style="font-size:13px;margin-bottom:4px">${t('subjects_today')}</div>${bars}</div>
-       <div class="glass f1" style="padding:16px 20px;display:flex;flex-direction:column;justify-content:space-between"><div class="sub" style="font-size:13px">${t('left')}</div><div><div style="font-size:28px;font-weight:700;line-height:1">${Math.floor(leftMin / 60)}:${T.pad(leftMin % 60)}</div><div class="hint" style="margin-top:8px">${t('excl_break')}</div></div></div></div>`,
+      `<div class="glass tlcard"><div class="hscroll" data-k="studytl" data-scroll="${Math.max(0, curIdx - 1) * SW}"><div class="tl" style="width:${x}px;height:144px">${tlh}</div></div></div>
+       <div class="cols stretch"><div class="glass f15 pad-m"><div class="fs13 sub" style="margin-bottom:4px">${t('subjects_today')}</div>${bars}</div>
+       <div class="glass f1 pad-m col" style="justify-content:space-between"><div class="fs13 sub">${t('left')}</div><div><div class="fs22 w7">${fmtDur(leftMin)}</div><div class="hint mt8">${t('excl_break')}</div></div></div></div>`,
     after: fab('exam-new', t('add_exam')),
   };
 }
 
 // ---------- ToDo ----------
 function subCount(td) { const s = td.subs || []; return s.length ? `${s.filter((x) => x.done).length}/${s.length}` : ''; }
+const dueText = (td, short) => (td.due ? (td.due === TODAY() ? t('today') : short ? mdShort(td.due) : md(td.due)) : t('no_due'));
 function todoRows(td, compact = false) {
-  const subs = (td.subs || []).length ? `<div class="subs">${td.subs.map((s) => `<label class="srow${s.done || td.done ? ' is-done' : ''}"><input type="checkbox" data-chg="sub" data-id="${td.id}" data-sub="${s.id}" ${s.done ? 'checked' : ''} aria-label="${esc(s.title)}"><span>${esc(s.title)}</span></label>`).join('')}</div>` : '';
-  return `<label class="trow${td.done ? ' is-done' : ''}"><input type="checkbox" data-chg="todo" data-id="${td.id}" ${td.done ? 'checked' : ''} aria-label="${esc(td.title)}">${compact ? `<span class="tt tt2"><span>${esc(td.title)}</span><small>${td.due ? (td.due === TODAY() ? t('today') : mdShort(td.due)) : t('no_due')}</small></span>` : `<span class="tt">${esc(td.title)}</span><span class="cnt">${subCount(td)}</span><span class="du">${td.due ? (td.due === TODAY() ? t('today') : mdShort(td.due)) : t('no_due')}</span>`}<button class="open" data-act="todo-open" data-id="${td.id}" aria-label="${t('edit_todo')}">${I.more}</button></label>${subs}`;
+  const subs = (td.subs || []).length ? `<div class="subs">${td.subs.map((s) => `<label class="srow${s.done || td.done ? ' is-done' : ''}"><span class="hit"><input type="checkbox" data-chg="sub" data-id="${td.id}" data-sub="${s.id}" ${s.done ? 'checked' : ''} aria-label="${esc(s.title)}"></span><span>${esc(s.title)}</span></label>`).join('')}</div>` : '';
+  const body = compact
+    ? `<span class="tt"><span>${esc(td.title)}</span><small>${dueText(td, true)}</small></span>`
+    : `<span class="tt">${esc(td.title)}</span><span class="cnt">${subCount(td)}</span><span class="du">${dueText(td)}</span>`;
+  return `<div class="trow${td.done ? ' is-done' : ''}"><label class="hit"><input type="checkbox" data-chg="todo" data-id="${td.id}" ${td.done ? 'checked' : ''} aria-label="${esc(td.title)}"></label>
+    <button class="tbody" data-act="todo-open" data-id="${td.id}" aria-label="${t('edit_todo')}：${esc(td.title)}">${body}<span class="chev">${I.right}</span></button></div>${subs}`;
 }
 const byDue = (a, b) => (a.due || '9999').localeCompare(b.due || '9999');
 function viewTodo() {
@@ -230,7 +276,7 @@ function viewTodo() {
     return {
       html: head + `<div class="label"><span>${t('by_due')}</span><span>${t('n_items', { n: open.length })}</span></div>
         <div class="glass pad-x">${list.map((x) => todoRows(x)).join('') || `<div class="empty">${t('empty_todo')}</div>`}</div>
-        ${done.length ? `<button class="btn sm glass" style="align-self:flex-start;color:var(--sub)" data-act="toggle-done">${ui.showDone ? t('hide_done') : t('show_done', { n: done.length })}</button>` : ''}`,
+        ${done.length ? `<button class="btn sm glass" style="align-self:flex-start" data-act="toggle-done">${ui.showDone ? t('hide_done') : t('show_done', { n: done.length })}</button>` : ''}`,
       after: fab('todo-new', t('add_todo')),
     };
   }
@@ -241,7 +287,7 @@ function viewTodo() {
   const card = (s, half) => {
     const ex = examOf(s);
     const tds = study.filter((x) => (x.subject || '—') === s).sort((a, b) => (a.done - b.done) || byDue(a, b));
-    return `<div class="glass subjcard${half ? ' half f1' : ''}"><div class="subjhead"><b>${esc(s)}</b><span>${ex ? t('exam_on', { d: mdShort(ex.date) }) : ''}</span></div>${tds.map((x) => todoRows(x, half)).join('')}</div>`;
+    return `<div class="glass subjcard${half ? ' half f1' : ''}"><div class="subjhead"><b>${esc(s)}</b><span>${ex ? t('exam_on', { d: md(ex.date) }) : ''}</span></div>${tds.map((x) => todoRows(x, half)).join('')}</div>`;
   };
   let body = '';
   if (!subjects.length) body = `<div class="glass pad-x"><div class="empty">${t('empty_todo')}</div></div>`;
@@ -255,8 +301,7 @@ function viewTodo() {
 // ---------- AI提案：勉強 ----------
 function aiDefaultDate() {
   const today = TODAY();
-  const late = T.nowMin() > 17 * 60;
-  let d = late ? T.addDays(today, 1) : today;
+  let d = T.nowMin() > 17 * 60 ? T.addDays(today, 1) : today;
   if (!AI.isTestWeek(S, d)) d = d === today ? T.addDays(today, 1) : today;
   return d;
 }
@@ -267,45 +312,38 @@ function ensureDraft() {
     ui.draft = { date: ui.aiDate, slots: p.slots, orig: JSON.parse(JSON.stringify(p.slots)), check: p.check };
   }
 }
-function unitName(s) {
-  const main = (s.subject ? s.subject + ' ' : '') + (s.label || s.title || '');
-  const part = s.part === 'repeat2' ? t('repeat2') : (s.part || '');
-  return [main, [s.label ? s.title : '', part].filter(Boolean).join(' ')];
-}
 function slotTitle(s) {
-  if (s.kind === 'break') return [t('break'), (s.end - s.start) + t('min')];
+  if (s.kind === 'break') return [t('break'), fmtDur(s.end - s.start)];
   if (s.kind === 'empty') return ['—', ''];
   return unitName(s);
 }
+const statusLine = (check) => (check.ok ? `<span class="status">${I.check}${t('ai_ok')}</span>` : `<span class="status ng">${I.alert}${t('ai_ng')}</span>`);
 function viewAiStudy() {
   const today = TODAY();
   const x = AI.nextExam(S, today);
-  const days = S.settings.examDays ?? 7;
-  if (!x || !AI.isTestWeek(S, today) && !AI.isTestWeek(S, T.addDays(today, 1))) {
-    return `<div class="glass pad" style="display:flex;flex-direction:column;gap:12px"><div style="font-size:17px;font-weight:700">${t('ai_wait', { n: days })}</div>
-      <div class="sub" style="font-size:14px">${x ? t('ai_next_exam', { d: md(x.date), s: esc(x.subject) }) : t('ai_add_exam')}</div>
+  if (!x || (!AI.isTestWeek(S, today) && !AI.isTestWeek(S, T.addDays(today, 1)))) {
+    return `<div class="glass pad col" style="gap:12px"><div class="fs17 w7">${t('ai_wait', { n: S.settings.examDays ?? 7 })}</div>
+      <div class="fs15 sub">${x ? t('ai_next_exam', { d: md(x.date), s: esc(x.subject) }) : t('ai_add_exam')}</div>
       <button class="btn primary" style="align-self:flex-start" data-act="exam-new">${t('add_exam')}</button></div>`;
   }
   ensureDraft();
   const dr = ui.draft;
   const ex = AI.nextExam(S, dr.date);
-  const badge = dr.check.ok ? `<span class="badge">${I.check}${t('ai_ok')}</span>` : `<span class="badge warn">${I.alert}${t('ai_ng')}</span>`;
-  const issues = dr.check.ok ? '' : `<div class="hint" style="margin-top:-12px">${dr.check.issues.map((i) => t('short_by', { t: esc((i.subject ? i.subject + ' ' : '') + i.title), m: i.short })).join(' ・ ')}</div>`;
+  const issues = dr.check.ok ? '' : `<div class="hint" style="margin-top:-12px">${dr.check.issues.map((i) => t('short_by', { t: esc((i.subject ? i.subject + ' ' : '') + i.title), m: fmtDur(i.short) })).join('・')}</div>`;
   const rows = dr.slots.length ? dr.slots.map((s, i) => {
     const [a, b] = slotTitle(s);
-    const sel = ui.swapFrom === i;
-    return `<div class="prow${s.kind !== 'study' ? ' rest' : ''}${sel ? ' sel' : ''}" data-i="${i}">
-      <button class="grip" data-grip="${i}" aria-label="${t('drag_handle', { t: T.toHM(s.start) })}">${I.grip}</button>
-      <span class="tm">${T.toHM(s.start)}</span><span class="tt">${esc(a)}<small>${esc(b)}</small></span>
-      <button class="pen" data-act="slot-edit" data-i="${i}" aria-label="${t('edit_slot', { t: T.toHM(s.start) })}">${I.pen}</button></div>`;
+    return `<div class="prow${s.kind !== 'study' ? ' rest' : ''}${ui.swapFrom === i ? ' sel' : ''}" data-i="${i}">
+      <button class="grip" data-grip="${i}" aria-label="${t('drag_handle', { t: hm(s.start) })}">${I.grip}</button>
+      <span class="tm">${hm(s.start)}</span><span class="tt">${esc(a)}<small>${esc(b)}</small></span>
+      <button class="pen" data-act="slot-edit" data-i="${i}" aria-label="${t('edit_slot', { t: hm(s.start) })}">${I.pen}</button></div>`;
   }).join('') : `<div class="empty">${t('nothing')}</div>`;
   const canPrev = dr.date > today, canNext = ex && T.addDays(dr.date, 1) < ex.date;
-  return `<div class="row" style="margin-top:-4px;flex-wrap:wrap">${badge}<span class="sub" style="font-size:13px">${ex ? t('exam_in', { s: esc(ex.subject), n: T.dayDiff(today, ex.date) }) : ''}</span></div>${issues}
+  return `<div class="row" style="margin-top:-4px;flex-wrap:wrap">${statusLine(dr.check)}<span class="fs13 sub">${ex ? t('exam_in', { s: esc(ex.subject), n: T.dayDiff(today, ex.date) }) : ''}</span></div>${issues}
     <div class="glass plan grow" style="margin-top:-8px;overflow-y:auto">
-      <div class="between" style="padding:0 8px 8px"><span style="font-size:17px;font-weight:700">${t('plan_of', { d: md(dr.date) })}</span>
-        <span class="navs"><button class="round" style="width:36px;height:36px" data-act="ai-prev" ${canPrev ? '' : 'disabled style="opacity:.3"'} aria-label="${t('prev_day')}">${I.left}</button><button class="round" style="width:36px;height:36px" data-act="ai-next" ${canNext ? '' : 'disabled style="opacity:.3"'} aria-label="${t('next_day')}">${I.right}</button></span></div>
-      <div id="plan-rows">${rows}</div>
-      <p class="hint" style="margin:12px 8px 0">${ui.swapFrom != null ? t('swap_pick') : t('ai_hint')}</p></div>
+      <div class="between" style="padding:0 8px"><span class="fs17 w7">${t('plan_of', { d: md(dr.date) })}</span>
+        <span class="navs"><button class="round" data-act="ai-prev" ${canPrev ? '' : 'disabled'} aria-label="${t('prev_day')}">${I.left}</button><button class="round" data-act="ai-next" ${canNext ? '' : 'disabled'} aria-label="${t('next_day')}">${I.right}</button></span></div>
+      <p class="fs12 sub" style="padding:0 8px 8px">${ui.swapFrom != null ? t('swap_pick') : t('ai_hint')}</p>
+      <div id="plan-rows">${rows}</div></div>
     <div class="btn-row"><button class="btn glass" data-act="ai-remake">${t('remake')}</button><button class="btn primary" data-act="ai-apply">${t('apply_plan')}</button></div>`;
 }
 
@@ -318,35 +356,52 @@ function whyText(c) {
   if (c.after) return t('why_before', { b: esc(c.after) });
   return t('why_free', { n: c.gap });
 }
+// 提案はデータが変わったときだけ計算し直す。提案どうしが同じ時間に重ならないよう、順に時間を押さえていく
+function planProposals() {
+  const key = ver + '|' + TODAY() + '|' + Math.floor(T.nowMin() / 10);
+  if (ui.propCache && ui.propCache.key === key) return ui.propCache.data;
+  const todos = S.todos.filter((x) => x.area === 'plan' && !x.done);
+  const habits = todos.filter((x) => x.repeat && !habitTaken(x)).slice(0, 2);
+  const tasks = todos.filter((x) => !x.repeat && !taskTaken(x)).sort(byDue).slice(0, 4);
+  const reserved = [];
+  const data = { habits: [], tasks: [] };
+  for (const td of habits) {
+    const p = AI.proposeHabit(S, td, { reserved });
+    if (!p.slots.length) continue;
+    data.habits.push({ td, p });
+    for (const s of p.slots) reserved.push({ date: '*', start: s.start, end: s.end });
+  }
+  for (const td of tasks) {
+    const cands = AI.proposeTask(S, td, { reserved });
+    if (!cands.length) continue;
+    data.tasks.push({ td, cands });
+    reserved.push({ date: cands[0].date, start: cands[0].start, end: cands[0].end });
+  }
+  ui.propCache = { key, data };
+  return data;
+}
 function viewAiPlan() {
   const r = S.settings.rhythm;
   const rh = `<div class="rhythm glass">${[['wake', r.wake], ['lunch', r.lunch], ['dinner', r.dinner], ['sleep', r.sleep]].map(([k, v]) => `<div><small>${t(k)}</small><b>${v}</b></div>`).join('')}<button class="round" data-act="rhythm-edit" aria-label="${t('edit_rhythm')}">${I.pen}</button></div>`;
-  const todos = S.todos.filter((x) => x.area === 'plan' && !x.done);
-  const habits = todos.filter((x) => x.repeat && !habitTaken(x));
-  const tasks = todos.filter((x) => !x.repeat && !taskTaken(x)).sort(byDue);
+  const { habits, tasks } = planProposals();
   ui.proposals = {};
   let out = rh;
-  for (const td of habits.slice(0, 2)) {
-    const p = AI.proposeHabit(S, td);
+  for (const { td, p } of habits) {
     ui.proposals['h' + td.id] = p;
-    if (!p.slots.length) continue;
-    out += `<div class="glass" style="padding:16px 20px"><div class="between" style="align-items:baseline"><span style="font-size:17px;font-weight:700">${esc(td.title)}</span><span class="hint">${td.due ? t('due') + ' ' + mdShort(td.due) : t('daily')}</span></div>
-      <div style="margin-top:8px">${p.slots.map((s) => `<div class="hrow"><span class="dot">${T.toHM(s.start)}</span><span>${t('a_' + s.anchor)}</span><span class="muted" style="font-size:13px">${s.dur}${t('min')}</span></div>`).join('')}</div>
-      <p class="sub" style="margin:8px 0 12px;font-size:13px;line-height:1.6">${t('habit_why')}</p>
-      <div class="btn-row"><button class="btn soft sm" style="height:44px" data-act="habit-edit" data-id="${td.id}">${t('change_time')}</button><button class="btn primary sm" style="height:44px" data-act="habit-add" data-id="${td.id}">${t('add_daily')}</button></div></div>`;
+    out += `<div class="glass pad-m"><div class="between" style="align-items:baseline"><span class="fs17 w7">${esc(td.title)}</span><span class="hint">${td.due ? t('due') + ' ' + md(td.due) : t('daily')}</span></div>
+      <div class="mt8">${p.slots.map((s) => `<div class="hrow"><span class="dot">${hm(s.start)}</span><span>${t('a_' + s.anchor)}</span><span class="fs13 sub">${fmtDur(s.dur)}</span></div>`).join('')}</div>
+      <p class="fs13 sub" style="margin:8px 0 12px;line-height:1.6">${t('habit_why')}</p>
+      <div class="btn-row"><button class="btn soft sm" data-act="habit-edit" data-id="${td.id}">${t('change_time')}</button><button class="btn primary sm" data-act="habit-add" data-id="${td.id}">${t('add_daily')}</button></div></div>`;
   }
-  const minis = [];
-  for (const td of tasks.slice(0, 4)) {
-    const cands = AI.proposeTask(S, td);
+  const minis = tasks.map(({ td, cands }) => {
     ui.proposals['t' + td.id] = cands;
-    if (!cands.length) continue;
     const c = cands[0];
-    minis.push(`<div class="glass mini f1"><div><div style="font-size:15px;font-weight:700;line-height:1.4">${esc(td.title)}</div><div class="hint">${td.due ? t('due') + ' ' + mdShort(td.due) : t('no_due')}</div></div>
-      <div style="font-size:14px;font-weight:500">${relDay(c.date)} ${T.toHM(c.start)}〜${T.toHM(c.end)}</div><div class="why">${whyText(c)}</div>
-      <div class="row" style="gap:8px"><button class="btn primary sm f1" data-act="task-add" data-id="${td.id}" data-k="0">${t('put_in')}</button><button class="round" style="background:var(--chip)" data-act="task-alt" data-id="${td.id}" aria-label="${t('other_times')}">${I.pen}</button></div></div>`);
-  }
+    return `<div class="glass mini f1"><div><div class="fs15 w7" style="line-height:1.4">${esc(td.title)}</div><div class="hint">${td.due ? t('due') + ' ' + md(td.due) : t('no_due')}</div></div>
+      <div class="fs15 w5">${relDay(c.date)} ${hm(c.start)}〜${hm(c.end)}</div><div class="why">${whyText(c)}</div>
+      <div class="row" style="gap:8px"><button class="btn primary sm f1" data-act="task-add" data-id="${td.id}">${t('put_in')}</button><button class="round" style="background:var(--chip)" data-act="task-alt" data-id="${td.id}" aria-label="${t('other_times')}">${I.pen}</button></div></div>`;
+  });
   for (let i = 0; i < minis.length; i += 2) out += `<div class="cols stretch">${minis[i]}${minis[i + 1] || '<div class="f1"></div>'}</div>`;
-  if (!habits.length && !minis.length) out += `<div class="glass pad"><div class="empty">${t('ai_none_plan')}</div></div>`;
+  if (!habits.length && !minis.length) out += `<div class="glass pad"><div class="empty">${t('ai_none_plan')}<button class="btn primary" data-act="todo-new-plan">${t('add_todo')}</button></div></div>`;
   return out;
 }
 function viewAi() {
@@ -359,14 +414,17 @@ function viewAi() {
 function viewOnboarding() {
   const r = S.settings.rhythm;
   const rows = ['wake', 'breakfast', 'lunch', 'dinner', 'sleep'].map((k) => `<label class="trow-in"><span>${t(k)}</span><input type="time" name="${k}" value="${r[k]}" aria-label="${t(k)}"></label>`).join('');
-  return `<form class="view onb" id="onb" style="padding-bottom:calc(32px + var(--safe-b))"><div class="muted" style="font-size:13px">${t('onb_kicker')}</div><h1>${t('onb_title')}</h1><p class="lead">${t('onb_body')}</p>
+  return `<form class="view onb" id="onb"><div class="fs13 muted">${t('onb_kicker')}</div><h1>${t('onb_title')}</h1><p class="lead">${t('onb_body')}</p>
     <div class="glass pad-x">${rows}</div>
     <label class="check"><input type="checkbox" name="sample" checked>${t('onb_sample')}</label>
-    <div style="margin-top:auto;display:flex;flex-direction:column;gap:12px"><button class="btn primary" type="submit" style="height:52px;font-size:16px">${t('start_app')}</button><button class="btn" type="button" data-act="onb-later" style="color:var(--sub)">${t('later')}</button></div></form>`;
+    <div class="col" style="margin-top:auto;gap:12px"><button class="btn primary" type="submit" style="height:52px">${t('start_app')}</button><button class="btn" type="button" data-act="onb-later">${t('later')}</button></div></form>`;
 }
 
 // ---------- 描画 ----------
 const VIEWS = [() => (ui.sched === 'month' ? viewMonth() : viewDay()), () => (ui.study === 'week' ? viewStudyWeek() : viewStudyDay()), viewTodo, viewAi];
+const viewKey = () => [ui.tab, ui.sched, ui.day, ui.month, ui.study, ui.week, ui.sday, ui.todo, ui.ai, ui.draft && ui.draft.date].join('|');
+let lastKey = '';
+// 同じ画面を描き直すときは、縦と横のスクロールの位置を保つ
 function render(anim = false) {
   const root = $('#screen');
   if (!S.settings.onboarded) {
@@ -375,34 +433,43 @@ function render(anim = false) {
     return;
   }
   $('#tabbar').hidden = false;
-  if (!$('#tabbar .ind').style.left) updateTabbar(false);
+  if (!$('#tabbar .ind').style.width) updateTabbar(false);
   const v = VIEWS[ui.tab]();
   const html = typeof v === 'string' ? v : v.html;
-  const keep = $('.view', root)?.scrollTop || 0;
+  const key = viewKey();
+  const same = key === lastKey && !anim;
+  const keepY = same ? ($('.view', root)?.scrollTop || 0) : 0;
+  const keepX = {};
+  if (same) root.querySelectorAll('.hscroll[data-k]').forEach((el) => { keepX[el.dataset.k] = el.scrollLeft; });
   root.innerHTML = `<main class="view${v.fill ? ' fill' : ''}${anim ? ' slide-' + (anim === 'l' ? 'l' : 'r') : ''}">${html}</main>${v.after || ''}`;
-  if (!anim) $('.view', root).scrollTop = keep;
-  root.querySelectorAll('.hscroll[data-scroll]').forEach((el) => { el.scrollLeft = +el.dataset.scroll; });
+  $('.view', root).scrollTop = keepY;
+  root.querySelectorAll('.hscroll').forEach((el) => { el.scrollLeft = keepX[el.dataset.k] ?? +(el.dataset.scroll || 0); });
+  lastKey = key;
 }
 
 function buildTabbar() {
   const names = [t('tab_sched'), t('tab_study'), t('tab_todo'), t('tab_ai')];
-  $('#tabbar').innerHTML = `<span class="ind"></span><div class="tabs">${TAB_ICONS.map((ic, i) => `<button class="tab t${i}" role="tab" data-act="tab" data-i="${i}" aria-label="${names[i]}" title="${names[i]}" aria-selected="${i === ui.tab}">${ic}</button>`).join('')}</div>`;
+  const tb = $('#tabbar');
+  tb.setAttribute('aria-label', t('tabs_label'));
+  tb.innerHTML = `<span class="ind" aria-hidden="true"><i></i></span><div class="tabs">${TAB_ICONS.map((ic, i) => `<button class="tab t${i}" role="tab" data-act="tab" data-i="${i}" aria-label="${names[i]}" title="${names[i]}" aria-selected="${i === ui.tab}">${ic}</button>`).join('')}</div>`;
   updateTabbar(false);
 }
+// 黒い面は transform だけで動かす（位置や幅のプロパティは動かさない）
 function updateTabbar(animate) {
-  const bar = $('#tabbar');
-  const ind = $('.ind', bar);
-  const w = bar.clientWidth;
+  const tb = $('#tabbar');
+  const ind = $('.ind', tb);
+  const w = tb.clientWidth;
   if (!w) return;
   const slot = (w - 12) / 4;
-  const E = 'var(--ease)';
-  if (animate) {
-    const fwd = ui.tab > ui.prevTab;
-    ind.style.transition = fwd ? `right 260ms ${E}, left 480ms ${E} 40ms` : `left 260ms ${E}, right 480ms ${E} 40ms`;
-  } else ind.style.transition = 'none';
-  ind.style.left = 6 + ui.tab * slot + 'px';
-  ind.style.right = 6 + (3 - ui.tab) * slot + 'px';
-  bar.querySelectorAll('.tab').forEach((b, i) => b.setAttribute('aria-selected', String(i === ui.tab)));
+  ind.style.width = slot + 'px';
+  if (!animate) ind.style.transition = 'none';
+  ind.style.transform = `translateX(${ui.tab * slot}px)`;
+  if (!animate) { void ind.offsetWidth; ind.style.transition = ''; }
+  else {
+    ind.style.setProperty('--o', ui.tab > ui.prevTab ? '0%' : '100%');
+    ind.classList.remove('go'); void ind.offsetWidth; ind.classList.add('go');
+  }
+  tb.querySelectorAll('.tab').forEach((b, i) => b.setAttribute('aria-selected', String(i === ui.tab)));
 }
 
 function applyLook() {
@@ -452,85 +519,159 @@ function blendEdges(url) {
 }
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, action) {
   const el = $('#toast');
-  el.textContent = msg;
+  el.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button" id="toast-act">${esc(action.label)}</button>` : ''}`;
+  el.classList.toggle('act', !!action);
   el.classList.add('on');
+  if (action) $('#toast-act').onclick = () => { el.classList.remove('on', 'act'); action.run(); };
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('on'), 2600);
+  toastTimer = setTimeout(() => el.classList.remove('on', 'act'), action ? 6000 : 2600);
 }
 
-// ---------- シートとメニュー ----------
-function openSheet(html, onSubmit) {
+// ---------- シートとメニュー（フォーカスの移動・閉じ込め・戻し） ----------
+let lastFocus = null;
+function showLayer(html, focusSel) {
   const layer = $('#layer');
-  layer.innerHTML = `<div class="scrim" data-act="close-layer"></div><form class="sheet" role="dialog" aria-modal="true" novalidate><span class="grab"></span>${html}</form>`;
+  if (!layer.classList.contains('on')) lastFocus = document.activeElement;
+  layer.innerHTML = html;
   requestAnimationFrame(() => layer.classList.add('on'));
-  const form = $('form', layer);
-  form.addEventListener('submit', (e) => { e.preventDefault(); if (onSubmit(new FormData(form), form) !== false) closeLayer(); });
-  return form;
+  const target = (focusSel && $(focusSel, layer)) || $('.sheet, .drawer', layer);
+  setTimeout(() => target && target.focus({ preventScroll: true }), 60);
 }
 function closeLayer() {
   const layer = $('#layer');
   layer.classList.remove('on');
-  setTimeout(() => { if (!layer.classList.contains('on')) layer.innerHTML = ''; }, 380);
+  setTimeout(() => { if (!layer.classList.contains('on')) layer.innerHTML = ''; }, 340);
+  if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
+  lastFocus = null;
+}
+function openSheet(html, onSubmit, focusSel) {
+  showLayer(`<div class="scrim" data-act="close-layer"></div><form class="sheet" role="dialog" aria-modal="true" tabindex="-1" novalidate><span class="grab"></span>${html}</form>`, focusSel);
+  const form = $('#layer form');
+  form.addEventListener('submit', (e) => { e.preventDefault(); if (onSubmit(new FormData(form), form) !== false) closeLayer(); });
+  return form;
+}
+function confirmSheet({ title, note, verb, onOk }) {
+  openSheet(`<h2>${title}</h2>${note ? `<p class="fs15 sub" style="line-height:1.7">${note}</p>` : ''}
+    <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer" id="cf-cancel">${t('cancel')}</button><button class="btn danger" type="submit">${verb}</button></div>`,
+  () => { onOk(); }, '#cf-cancel');
+}
+// 消したあと6秒間は元に戻せる
+function withUndo(msg, fn) {
+  const snap = JSON.stringify(S);
+  fn();
+  ui.draft = null;
+  persist(); render();
+  toast(msg, { label: t('undo'), run: () => { S = JSON.parse(snap); persist(); render(); } });
+}
+
+// 入力のその場での確かめ。離れたときに表示し、直し始めたら消す
+function validator(form, rules) {
+  const show = (name, msg) => {
+    const inp = form.elements[name];
+    if (!inp) return;
+    const field = inp.closest('.field') || inp.parentElement;
+    let el = field.querySelector('.err');
+    if (msg) {
+      if (!el) { el = document.createElement('div'); el.className = 'err'; el.id = 'err-' + name; field.appendChild(el); }
+      el.textContent = msg;
+      inp.setAttribute('aria-invalid', 'true'); inp.setAttribute('aria-describedby', el.id);
+    } else if (el) { el.remove(); inp.removeAttribute('aria-invalid'); inp.removeAttribute('aria-describedby'); }
+  };
+  const check = (name) => { const msg = rules[name](form); show(name, msg); return !msg; };
+  for (const name of Object.keys(rules)) {
+    const inp = form.elements[name];
+    if (!inp) continue;
+    inp.addEventListener('blur', () => check(name));
+    inp.addEventListener('input', () => show(name, null));
+  }
+  return () => {
+    let firstBad = null;
+    for (const name of Object.keys(rules)) if (!check(name) && !firstBad) firstBad = form.elements[name];
+    if (firstBad) firstBad.focus();
+    return !firstBad;
+  };
 }
 
 const opt = (v, l, cur) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`;
 
 function eventSheet(id, date) {
-  const e = id ? S.events.find((x) => x.id === id) : { title: '', date: date || (ui.sched === 'day' ? ui.day : TODAY()), start: '10:00', end: '11:00', allDay: false, place: '', repeat: 'none', notify: -1 };
+  const base = { title: '', date: date || (ui.sched === 'day' ? ui.day : TODAY()), start: '10:00', end: '11:00', allDay: false, endDate: '', place: '', repeat: 'none', notify: -1 };
+  const e = id ? S.events.find((x) => x.id === id) : base;
   if (!e) return;
-  const rep = e.repeat && e.repeat !== 'none';
+  const rep = (e.repeat || 'none') !== 'none';
+  const occ = date || e.date;
   const form = openSheet(`<h2>${id ? t('edit_event') : t('add_event')}</h2>
-    <label class="field"><span>${t('title')}</span><input class="inp" name="title" value="${esc(e.title)}" required></label>
-    <div class="frow"><label class="field"><span>${t('date')}</span><input class="inp" type="date" name="date" value="${e.date}"></label>
+    <label class="field"><span>${t('title')}</span><input class="inp" name="title" value="${esc(e.title)}" autocomplete="off"></label>
+    <div class="frow"><label class="field"><span>${t('date')}</span><input class="inp" type="date" name="date" value="${rep && id ? occ : e.date}"></label>
       <label class="check" style="flex:none;align-self:flex-end"><input type="checkbox" name="allDay" ${e.allDay ? 'checked' : ''}>${t('all_day')}</label></div>
+    <label class="field enddate" ${e.allDay ? '' : 'hidden'}><span>${t('end_date')}</span><input class="inp" type="date" name="endDate" value="${e.endDate || ''}"></label>
     <div class="frow times" ${e.allDay ? 'hidden' : ''}><label class="field"><span>${t('start')}</span><input class="inp" type="time" name="start" value="${e.start}"></label><label class="field"><span>${t('end')}</span><input class="inp" type="time" name="end" value="${e.end}"></label></div>
-    <label class="field"><span>${t('place')}</span><input class="inp" name="place" value="${esc(e.place || '')}"></label>
+    <p class="hint onote" ${!e.allDay && T.toMin(e.end) < T.toMin(e.start) ? '' : 'hidden'}>${t('overnight_note')}</p>
+    <label class="field"><span>${t('place')}</span><input class="inp" name="place" value="${esc(e.place || '')}" autocomplete="off"></label>
     <div class="frow"><label class="field"><span>${t('repeat')}</span><select class="inp" name="repeat">${['none', 'daily', 'weekdays', 'weekly', 'monthly'].map((r) => opt(r, t('r_' + r), e.repeat || 'none')).join('')}</select></label>
       <label class="field"><span>${t('notify_before')}</span><select class="inp" name="notify">${[[-1, 'n_off'], [0, 'n_0'], [10, 'n_10'], [30, 'n_30'], [60, 'n_60']].map(([v, k]) => opt(v, t(k), e.notify ?? -1)).join('')}</select></label></div>
+    ${id && rep ? `<div class="field"><span>${t('scope')}</span><div class="grp"><label class="opt"><input type="radio" name="scope" value="one" checked><span>${t('scope_one')}</span></label><label class="opt"><input type="radio" name="scope" value="all"><span>${t('scope_all')}</span></label></div></div>` : ''}
     <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer">${t('cancel')}</button><button class="btn primary" type="submit">${t('save')}</button></div>
-    ${id ? `<div class="btn-row">${rep ? `<button class="btn soft sm" type="button" data-act="ev-del-one" data-id="${id}" data-d="${date}">${t('delete_this')}</button>` : ''}<button class="btn soft sm" type="button" data-act="ev-del" data-id="${id}">${rep ? t('delete_all') : t('delete')}</button></div>` : ''}`,
-    (fd) => {
-      const v = Object.fromEntries(fd);
-      if (!v.title.trim()) { toast(t('required')); return false; }
-      const allDay = !!v.allDay;
-      if (!allDay && v.end <= v.start) { toast(t('time_bad')); return false; }
-      const data = { title: v.title.trim(), date: v.date, start: allDay ? '00:00' : v.start, end: allDay ? '23:59' : v.end, allDay, place: v.place, repeat: v.repeat, notify: +v.notify };
-      if (id) Object.assign(e, data); else S.events.push({ id: uid(), kind: 'plan', ...data });
-      persist(); render(); toast(t('saved'));
-    });
-  form.allDay.addEventListener('change', () => { form.querySelector('.times').hidden = form.allDay.checked; });
+    ${id ? `<div class="btn-row">${rep ? `<button class="btn danger sm" type="button" data-act="ev-del-one" data-id="${id}" data-d="${occ}">${t('delete_this')}</button>` : ''}<button class="btn danger sm" type="button" data-act="ev-del" data-id="${id}">${rep ? t('delete_all') : t('delete')}</button></div>` : ''}`,
+  (fd) => {
+    if (!valid()) return false;
+    const v = Object.fromEntries(fd);
+    const allDay = !!v.allDay;
+    const data = {
+      title: v.title.trim(), date: v.date, start: allDay ? '00:00' : v.start, end: allDay ? '23:59' : v.end, allDay,
+      endDate: allDay && v.endDate && v.endDate > v.date ? v.endDate : '', place: v.place.trim(), repeat: v.repeat, notify: +v.notify,
+    };
+    if (!id) S.events.push({ id: uid(), kind: 'plan', ...data });
+    else if (rep && v.scope === 'one') {
+      // この日だけ変える：くり返しからこの日を外し、1回きりの予定を作る
+      (e.except ||= []).push(occ);
+      S.events.push({ id: uid(), kind: e.kind || 'plan', ...data, repeat: 'none' });
+    } else if (rep) Object.assign(e, data, { date: e.date });
+    else Object.assign(e, data);
+    persist(); render(); toast(t('saved'));
+  });
+  const valid = validator(form, {
+    title: (f) => (f.title.value.trim() ? '' : t('required')),
+    end: (f) => (!f.allDay.checked && f.start.value === f.end.value ? t('time_same') : ''),
+    endDate: (f) => (f.allDay.checked && f.endDate.value && f.endDate.value < f.date.value ? t('end_before') : ''),
+  });
+  form.addEventListener('change', () => {
+    form.querySelector('.times').hidden = form.allDay.checked;
+    form.querySelector('.enddate').hidden = !form.allDay.checked;
+    form.querySelector('.onote').hidden = form.allDay.checked || !(form.end.value && form.start.value && form.end.value < form.start.value);
+  });
 }
 
-function todoSheet(id) {
-  const td = id ? S.todos.find((x) => x.id === id) : { title: '', area: ui.todo, subject: '', due: TODAY(), estimateMin: 30, repeat: false, subs: [] };
+function todoSheet(id, area) {
+  const td = id ? S.todos.find((x) => x.id === id) : { title: '', area: area || ui.todo, subject: '', due: TODAY(), estimateMin: 30, repeat: false, subs: [] };
   if (!td) return;
   const subjects = [...new Set([...S.todos.map((x) => x.subject), ...S.exams.map((x) => x.subject)].filter(Boolean))];
-  const subRow = (s = { id: '', title: '' }) => `<div class="subedit"><input class="inp" name="sub" value="${esc(s.title)}" data-sid="${s.id}" aria-label="${t('subtasks')}"><button type="button" class="round" style="background:var(--chip)" data-act="sub-del" aria-label="${t('delete')}">${I.close}</button></div>`;
+  const subRow = (s = { id: '', title: '' }) => `<div class="subedit"><input class="inp" name="sub" value="${esc(s.title)}" data-sid="${s.id}" aria-label="${t('subtasks')}" autocomplete="off"><button type="button" class="round" data-act="sub-del" aria-label="${t('delete')}">${I.close}</button></div>`;
   const form = openSheet(`<h2>${id ? t('edit_todo') : t('add_todo')}</h2>
-    <label class="field"><span>${t('title')}</span><input class="inp" name="title" value="${esc(td.title)}" required></label>
-    <div class="mseg" role="radiogroup" style="align-self:flex-start">${[['plan', t('plan_area')], ['study', t('study_area')]].map(([v, l]) => `<button type="button" role="radio" data-act="area" data-v="${v}" aria-checked="${td.area === v}">${l}</button>`).join('')}</div>
+    <label class="field"><span>${t('title')}</span><input class="inp" name="title" value="${esc(td.title)}" autocomplete="off"></label>
+    <div class="field"><span>${t('area')}</span><div class="mseg" role="radiogroup" style="align-self:flex-start">${[['plan', t('plan_area')], ['study', t('study_area')]].map(([v, l]) => `<button type="button" role="radio" data-act="area" data-v="${v}" aria-checked="${td.area === v}">${l}</button>`).join('')}</div></div>
     <input type="hidden" name="area" value="${td.area}">
-    <label class="field subj" ${td.area === 'study' ? '' : 'hidden'}><span>${t('subject')}</span><input class="inp" name="subject" list="subjlist" value="${esc(td.subject || '')}"><datalist id="subjlist">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></label>
+    <label class="field subj" ${td.area === 'study' ? '' : 'hidden'}><span>${t('subject')}</span><input class="inp" name="subject" list="subjlist" value="${esc(td.subject || '')}" autocomplete="off"><datalist id="subjlist">${subjects.map((s) => `<option value="${esc(s)}">`).join('')}</datalist></label>
     <div class="frow"><label class="field"><span>${t('due')}</span><input class="inp" type="date" name="due" value="${td.due || ''}" ${td.due ? '' : 'disabled'}></label>
       <label class="check" style="flex:none;align-self:flex-end"><input type="checkbox" name="nodue" ${td.due ? '' : 'checked'}>${t('no_due')}</label></div>
-    <label class="field"><span>${t('estimate')}</span><select class="inp" name="estimateMin">${[10, 15, 20, 30, 45, 60, 90, 120].map((m) => opt(m, fmtMin(m), td.estimateMin || 30)).join('')}</select></label>
+    <label class="field"><span>${t('estimate')}</span><select class="inp" name="estimateMin">${[10, 15, 20, 30, 45, 60, 90, 120].map((m) => opt(m, fmtDur(m), td.estimateMin || 30)).join('')}</select></label>
     <label class="check"><input type="checkbox" name="repeat" ${td.repeat ? 'checked' : ''}>${t('repeat_learn')}</label>
-    <div class="field"><span>${t('subtasks')}</span><div class="subslist" style="display:flex;flex-direction:column;gap:8px">${(td.subs || []).map(subRow).join('')}</div>
-      <button type="button" class="btn xs" style="align-self:flex-start" data-act="sub-add">${t('add_sub')}</button></div>
+    <div class="field"><span>${t('subtasks')}</span><div class="subslist col" style="gap:8px">${(td.subs || []).map(subRow).join('')}</div>
+      <button type="button" class="btn soft sm" style="align-self:flex-start" data-act="sub-add">${t('add_sub')}</button></div>
     <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer">${t('cancel')}</button><button class="btn primary" type="submit">${t('save')}</button></div>
-    ${id ? `<button class="btn soft sm" type="button" style="align-self:flex-start" data-act="todo-del" data-id="${id}">${t('delete')}</button>` : ''}`,
-    (fd, f) => {
-      const title = (fd.get('title') || '').trim();
-      if (!title) { toast(t('required')); return false; }
-      const old = new Map((td.subs || []).map((s) => [s.id, s]));
-      const subs = [...f.querySelectorAll('input[name=sub]')].map((inp) => ({ id: inp.dataset.sid || uid(), title: inp.value.trim(), done: old.get(inp.dataset.sid)?.done || false })).filter((s) => s.title);
-      const data = { title, area: fd.get('area'), subject: fd.get('area') === 'study' ? (fd.get('subject') || '').trim() : '', due: fd.get('nodue') ? null : fd.get('due') || null, estimateMin: +fd.get('estimateMin'), repeat: !!fd.get('repeat'), subs };
-      if (id) Object.assign(td, data); else S.todos.push({ id: uid(), done: false, ...data });
-      ui.draft = null;
-      persist(); render(); toast(t('saved'));
-    });
+    ${id ? `<button class="btn danger sm" type="button" style="align-self:flex-start" data-act="todo-del" data-id="${id}">${t('delete')}</button>` : ''}`,
+  (fd, f) => {
+    if (!valid()) return false;
+    const old = new Map((td.subs || []).map((s) => [s.id, s]));
+    const subs = [...f.querySelectorAll('input[name=sub]')].map((inp) => ({ id: inp.dataset.sid || uid(), title: inp.value.trim(), done: old.get(inp.dataset.sid)?.done || false })).filter((s) => s.title);
+    const data = { title: fd.get('title').trim(), area: fd.get('area'), subject: fd.get('area') === 'study' ? (fd.get('subject') || '').trim() : '', due: fd.get('nodue') ? null : fd.get('due') || null, estimateMin: +fd.get('estimateMin'), repeat: !!fd.get('repeat'), subs };
+    if (id) Object.assign(td, data); else S.todos.push({ id: uid(), done: false, ...data });
+    ui.draft = null;
+    persist(); render(); toast(t('saved'));
+  });
+  const valid = validator(form, { title: (f) => (f.title.value.trim() ? '' : t('required')) });
   form.nodue.addEventListener('change', () => { form.due.disabled = form.nodue.checked; if (!form.nodue.checked && !form.due.value) form.due.value = TODAY(); });
   form.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
@@ -547,25 +688,41 @@ function todoSheet(id) {
 
 function examSheet() {
   const list = [...S.exams].sort((a, b) => a.date.localeCompare(b.date));
-  openSheet(`<h2>${t('exams')}</h2>
-    ${list.length ? `<div class="grp">${list.map((x) => `<div class="srw"><div class="f1"><div>${esc(x.subject)}</div><div>${md(x.date)}</div></div><button type="button" class="btn xs" data-act="exam-del" data-id="${x.id}">${t('delete')}</button></div>`).join('')}</div>` : ''}
-    <div class="frow"><label class="field"><span>${t('subject')}</span><input class="inp" name="subject" list="subjlist2"><datalist id="subjlist2">${[...new Set(S.todos.map((x) => x.subject).filter(Boolean))].map((s) => `<option value="${esc(s)}">`).join('')}</datalist></label>
+  const form = openSheet(`<h2>${t('exams')}</h2>
+    ${list.length ? `<div class="grp">${list.map((x) => `<div class="srw"><div class="f1"><div class="sl">${esc(x.subject)}</div><div class="ss">${md(x.date)}</div></div><button type="button" class="btn danger sm" data-act="exam-del" data-id="${x.id}">${t('delete')}</button></div>`).join('')}</div>` : ''}
+    <div class="frow"><label class="field"><span>${t('subject')}</span><input class="inp" name="subject" list="subjlist2" autocomplete="off"><datalist id="subjlist2">${[...new Set(S.todos.map((x) => x.subject).filter(Boolean))].map((s) => `<option value="${esc(s)}">`).join('')}</datalist></label>
       <label class="field"><span>${t('date')}</span><input class="inp" type="date" name="date" value="${T.addDays(TODAY(), 7)}"></label></div>
     <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer">${t('close')}</button><button class="btn primary" type="submit">${t('add_exam')}</button></div>`,
-    (fd) => {
-      const subject = (fd.get('subject') || '').trim();
-      if (!subject) { toast(t('required')); return false; }
-      S.exams.push({ id: uid(), subject, date: fd.get('date') });
-      ui.draft = null; ui.aiDate = null;
-      persist(); render(); toast(t('saved'));
-    });
+  (fd) => {
+    if (!valid()) return false;
+    S.exams.push({ id: uid(), subject: fd.get('subject').trim(), date: fd.get('date') });
+    ui.draft = null; ui.aiDate = null;
+    persist(); render(); toast(t('saved'));
+  });
+  const valid = validator(form, { subject: (f) => (f.subject.value.trim() ? '' : t('required')) });
 }
 
 function rhythmSheet() {
-  const r = S.settings.rhythm;
-  openSheet(`<h2>${t('rhythm')}</h2><div class="grp">${['wake', 'breakfast', 'lunch', 'dinner', 'sleep'].map((k) => `<label class="trow-in"><span>${t(k)}</span><input type="time" name="${k}" value="${r[k]}"></label>`).join('')}</div>
+  const wd = S.settings.rhythm, we = S.settings.rhythmWeekend;
+  const pane = (p, r) => `<div class="grp" data-pane="${p}" ${p === 'we' ? 'hidden' : ''}>${['wake', 'breakfast', 'lunch', 'dinner', 'sleep'].map((k) => `<label class="trow-in"><span>${t(k)}</span><input type="time" name="${p}_${k}" value="${r[k]}" aria-label="${t(k)}"></label>`).join('')}</div>`;
+  const form = openSheet(`<h2>${t('rhythm')}</h2>
+    <div class="seg solid full" role="tablist">${[['wd', 'weekday_r'], ['we', 'weekend_r']].map(([v, k], i) => `<button type="button" role="tab" data-act="r-pane" data-v="${v}" aria-selected="${i === 0}">${t(k)}</button>`).join('')}</div>
+    ${pane('wd', wd)}${pane('we', we || wd)}
+    <label class="check"><input type="checkbox" name="same" ${we ? '' : 'checked'}>${t('same_weekend')}</label>
     <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer">${t('cancel')}</button><button class="btn primary" type="submit">${t('save')}</button></div>`,
-    (fd) => { S.settings.rhythm = Object.fromEntries(fd); ui.draft = null; persist(); render(); toast(t('saved')); });
+  (fd) => {
+    const pick = (p) => Object.fromEntries(['wake', 'breakfast', 'lunch', 'dinner', 'sleep'].map((k) => [k, fd.get(p + '_' + k)]));
+    S.settings.rhythm = pick('wd');
+    S.settings.rhythmWeekend = fd.get('same') ? null : pick('we');
+    ui.draft = null; persist(); render(); toast(t('saved'));
+  });
+  form.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act=r-pane]');
+    if (!b) return;
+    form.querySelectorAll('[data-act=r-pane]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    form.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.v; });
+    if (b.dataset.v === 'we') form.same.checked = false;
+  });
 }
 
 // AIの枠を変更するシート
@@ -574,25 +731,25 @@ function slotSheet(i) {
   const s = dr.slots[i];
   const [a, b] = slotTitle(s);
   const units = AI.studyUnits(S, dr.date);
-  const optsHtml = units.map((u, k) => `<label class="opt"><input type="radio" name="c" value="u${k}" ${s.todoId === u.todoId && s.subId === u.subId ? 'checked' : ''}><span>${esc(unitName(u).filter(Boolean).join(' ・ '))}</span><small>${u.deadline ? t('due') + ' ' + mdShort(u.deadline) : ''}</small></label>`).join('')
+  const optsHtml = units.map((u, k) => `<label class="opt"><input type="radio" name="c" value="u${k}" ${s.todoId === u.todoId && s.subId === u.subId ? 'checked' : ''}><span>${esc(unitName(u).filter(Boolean).join('・'))}</span><small>${u.deadline ? t('due') + ' ' + md(u.deadline) : ''}</small></label>`).join('')
     + `<label class="opt"><input type="radio" name="c" value="break" ${s.kind === 'break' ? 'checked' : ''}><span>${t('make_break')}</span></label><label class="opt"><input type="radio" name="c" value="empty" ${s.kind === 'empty' ? 'checked' : ''}><span>${t('make_empty')}</span></label>`;
-  const form = openSheet(`<div><div class="sub" style="font-size:13px">${T.toHM(s.start)}〜${T.toHM(s.end)}</div><h2>${esc(a)} <span style="font-size:14px;font-weight:500">${esc(b)}</span></h2></div>
+  const form = openSheet(`<div><div class="fs13 sub">${hm(s.start)}〜${hm(s.end)}</div><h2>${esc(a)} <span class="fs15 w5">${esc(b)}</span></h2></div>
     <div class="seg solid full" role="tablist">${[['content', 'c_content'], ['swap', 'c_swap'], ['time', 'c_time']].map(([v, k], j) => `<button type="button" role="tab" data-act="slot-mode" data-v="${v}" aria-selected="${j === 0}">${t(k)}</button>`).join('')}</div>
     <div data-pane="content">${optsHtml}</div>
-    <div data-pane="swap" hidden>${dr.slots.map((x, j) => j === i ? '' : `<label class="opt"><input type="radio" name="sw" value="${j}"><span>${T.toHM(x.start)} ${esc(slotTitle(x)[0])}</span><small>${esc(slotTitle(x)[1])}</small></label>`).join('')}</div>
-    <div data-pane="time" hidden class="frow"><label class="field"><span>${t('start_min')}</span><input class="inp" type="time" name="st" value="${T.toHM(s.start)}" step="300"></label>
-      <label class="field"><span>${t('length')}</span><select class="inp" name="len">${[10, 20, 30, 40, 50, 60].map((m) => opt(m, m + t('min'), s.end - s.start)).join('')}</select></label></div>
+    <div data-pane="swap" hidden>${dr.slots.map((x, j) => (j === i ? '' : `<label class="opt"><input type="radio" name="sw" value="${j}"><span>${hm(x.start)} ${esc(slotTitle(x)[0])}</span><small>${esc(slotTitle(x)[1])}</small></label>`)).join('')}</div>
+    <div data-pane="time" hidden class="frow"><label class="field"><span>${t('start_min')}</span><input class="inp" type="time" name="st" value="${hm(s.start)}" step="300"></label>
+      <label class="field"><span>${t('length')}</span><select class="inp" name="len">${[10, 20, 30, 40, 50, 60].map((m) => opt(m, fmtDur(m), s.end - s.start)).join('')}</select></label></div>
     <input type="hidden" name="mode" value="content">
-    <div class="row sub" style="font-size:13px;gap:8px" id="chk-line"></div>
+    <div class="row fs13 sub" style="gap:8px" id="chk-line" role="status"></div>
     <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer">${t('cancel')}</button><button class="btn primary" type="submit">${t('apply_change')}</button></div>`,
-    (fd) => {
-      const next = applySlotChange(i, fd, units);
-      if (!next) return false;
-      dr.slots = next;
-      dr.check = AI.checkDeadlines(S, dr.date, next.filter((x) => x.kind !== 'empty'));
-      ui.swapFrom = null;
-      render();
-    });
+  (fd) => {
+    const next = applySlotChange(i, fd, units);
+    if (!next) return false;
+    dr.slots = next;
+    dr.check = AI.checkDeadlines(S, dr.date, next.filter((x) => x.kind !== 'empty'));
+    ui.swapFrom = null;
+    render();
+  });
   const preview = () => {
     const next = applySlotChange(i, new FormData(form), units, true);
     const line = form.querySelector('#chk-line');
@@ -602,18 +759,17 @@ function slotSheet(i) {
   };
   form.addEventListener('change', preview);
   form.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-act=slot-mode]');
-    if (!b) return;
-    form.mode.value = b.dataset.v;
-    form.querySelectorAll('[data-act=slot-mode]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
-    form.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== b.dataset.v; });
+    const btn = e.target.closest('[data-act=slot-mode]');
+    if (!btn) return;
+    form.mode.value = btn.dataset.v;
+    form.querySelectorAll('[data-act=slot-mode]').forEach((x) => x.setAttribute('aria-selected', String(x === btn)));
+    form.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== btn.dataset.v; });
     preview();
   });
   preview();
 }
 
 function reflow(slots, from, to, orig) {
-  // from〜to の並びを、もとの枠の間の空きを保ったまま時刻を付け直す
   const lo = Math.min(from, to), hi = Math.max(from, to);
   const gaps = [];
   for (let k = lo; k < hi; k++) gaps.push(orig[k + 1].start - orig[k].end);
@@ -626,8 +782,8 @@ function reflow(slots, from, to, orig) {
   return slots;
 }
 function validSlots(slots, date) {
-  const busy = AI.busyOn(S, date, { ignorePlan: true });
-  const r = AI.rhythm(S);
+  const busy = AI.busyOn(S, date, { ignorePlan: true, noBuffer: true });
+  const r = AI.rhythm(S, date);
   const live = slots.filter((x) => x.kind !== 'empty').sort((a, b) => a.start - b.start);
   for (let k = 0; k < live.length; k++) {
     const s = live[k];
@@ -648,11 +804,12 @@ function applySlotChange(i, fd, units, dry = false) {
   const dr = ui.draft;
   let next = dr.slots.map((x) => ({ ...x }));
   const mode = fd.get('mode');
+  const blank = { title: '', label: '', todoId: null, subId: null, subject: '', part: '' };
   if (mode === 'content') {
     const c = fd.get('c');
     const s = next[i];
-    if (c === 'break') Object.assign(s, { kind: 'break', title: '', label: '', todoId: null, subId: null, subject: '', part: '' });
-    else if (c === 'empty') Object.assign(s, { kind: 'empty', title: '', label: '', todoId: null, subId: null, subject: '', part: '' });
+    if (c === 'break') Object.assign(s, blank, { kind: 'break' });
+    else if (c === 'empty') Object.assign(s, blank, { kind: 'empty' });
     else if (c && c[0] === 'u') {
       const u = units[+c.slice(1)];
       Object.assign(s, { kind: 'study', title: u.title, label: u.label, todoId: u.todoId, subId: u.subId, subject: u.subject, part: '', deadline: u.deadline, repeat: u.repeat });
@@ -673,25 +830,21 @@ function applySlotChange(i, fd, units, dry = false) {
 function applyPlan() {
   const dr = ui.draft;
   const live = dr.slots.filter((x) => x.kind !== 'empty');
-  // 学習：最終的に残った枠は「採用」、AIの元の案から変えられた枠は「不採用」
   const key = (s) => [s.kind, s.todoId, s.subId, s.start, s.end].join('|');
+  const ctxOf = (s) => ({ date: dr.date, start: s.start, dur: s.end - s.start, kind: 'study', repeat: s.repeat, subject: s.subject, urgencyDays: s.deadline ? T.dayDiff(dr.date, s.deadline) : null, sameDay: true });
   const finalKeys = new Set(live.map(key));
   let acc = 0;
   for (const o of dr.orig) {
     if (o.kind !== 'study') continue;
-    const ctx = { date: dr.date, start: o.start, dur: o.end - o.start, kind: 'study', repeat: o.repeat, urgencyDays: o.deadline ? T.dayDiff(dr.date, o.deadline) : null, sameDay: true };
     const kept = finalKeys.has(key(o));
     if (kept) acc++;
-    AI.learn(S, ctx, kept ? 1 : 0);
+    AI.learn(S, ctxOf(o), kept ? 1 : 0);
   }
   const origKeys = new Set(dr.orig.map(key));
-  for (const s of live) {
-    if (s.kind !== 'study' || origKeys.has(key(s))) continue;
-    AI.learn(S, { date: dr.date, start: s.start, dur: s.end - s.start, kind: 'study', repeat: s.repeat, urgencyDays: s.deadline ? T.dayDiff(dr.date, s.deadline) : null, sameDay: true }, 1);
-  }
+  for (const s of live) if (s.kind === 'study' && !origKeys.has(key(s))) AI.learn(S, ctxOf(s), 1);
   AI.recordOutcome(S, 'study', acc, dr.orig.filter((o) => o.kind === 'study').length);
   S.studyPlan = S.studyPlan.filter((b) => b.date !== dr.date).concat(live.map((s) => ({
-    id: uid(), date: dr.date, start: T.toHM(s.start), end: T.toHM(s.end), kind: s.kind, title: s.title || '', label: s.label || '',
+    id: uid(), date: dr.date, start: hm(s.start), end: hm(s.end), kind: s.kind, title: s.title || '', label: s.label || '',
     todoId: s.todoId || null, subId: s.subId || null, subject: s.subject || '', part: s.part || '', done: false,
   })));
   persist();
@@ -704,32 +857,32 @@ function applyPlan() {
 function habitSheet(id) {
   const td = S.todos.find((x) => x.id === id);
   const p = ui.proposals['h' + id];
-  const r = AI.rhythm(S);
-  const ANCH = [['wake', r.wake + 10, 10], ['breakfast', r.breakfast + 25, 10], ['lunch', r.lunch + 45, 10], ['dinner', r.dinner + 50, 15], ['sleep', r.sleep - 25, 15]];
+  const r = AI.rhythm(S, T.addDays(TODAY(), 1));
   const chosen = new Set(p.slots.map((s) => s.anchor));
-  openSheet(`<h2>${esc(td.title)}</h2>${ANCH.map(([a, st, dur]) => {
-    const sel = p.slots.find((s) => s.anchor === a);
-    return `<div class="opt"><input type="checkbox" name="a" value="${a}" ${chosen.has(a) ? 'checked' : ''} aria-label="${t('a_' + a)}"><span>${t('a_' + a)}</span><input class="inp" style="width:120px;height:40px" type="time" name="t_${a}" value="${T.toHM(sel ? sel.start : Math.round(st / 5) * 5)}"><select class="inp" style="width:96px;height:40px" name="d_${a}">${[5, 10, 15, 20, 30].map((m) => opt(m, m + t('min'), sel ? sel.dur : dur)).join('')}</select></div>`;
+  openSheet(`<h2>${esc(td.title)}</h2>${AI.ANCHORS.map((a) => {
+    const sel = p.slots.find((s) => s.anchor === a.anchor);
+    const st = sel ? sel.start : Math.round(a.at(r) / 5) * 5;
+    return `<div class="opt"><input type="checkbox" name="a" value="${a.anchor}" ${chosen.has(a.anchor) ? 'checked' : ''} aria-label="${t('a_' + a.anchor)}"><span>${t('a_' + a.anchor)}</span><input class="inp" style="width:120px;height:44px" type="time" name="t_${a.anchor}" value="${hm(st)}" aria-label="${t('start_min')}"><select class="inp" style="width:96px;height:44px" name="d_${a.anchor}" aria-label="${t('length')}">${[5, 10, 15, 20, 30].map((m) => opt(m, fmtDur(m), sel ? sel.dur : a.dur)).join('')}</select></div>`;
   }).join('')}
     <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer">${t('cancel')}</button><button class="btn primary" type="submit">${t('add_daily')}</button></div>`,
-    (fd) => {
-      const picks = fd.getAll('a').map((a) => ({ anchor: a, start: T.toMin(fd.get('t_' + a)), dur: +fd.get('d_' + a) }));
-      if (!picks.length) return false;
-      for (const s of p.slots) if (!picks.some((x) => x.anchor === s.anchor && x.start === s.start)) AI.learn(S, s.ctx, 0);
-      addHabit(td, picks, p);
-    });
+  (fd) => {
+    const picks = fd.getAll('a').map((a) => ({ anchor: a, start: T.toMin(fd.get('t_' + a)), dur: +fd.get('d_' + a) }));
+    if (!picks.length) return false;
+    for (const s of p.slots) if (!picks.some((x) => x.anchor === s.anchor && x.start === s.start)) AI.learn(S, s.ctx, 0);
+    addHabit(td, picks, p);
+  });
 }
 function addHabit(td, picks, p) {
   const date = T.addDays(TODAY(), 1);
   for (const s of picks) {
-    S.events.push({ id: uid(), kind: 'habit', todoId: td.id, title: td.title, date, start: T.toHM(s.start), end: T.toHM(s.start + s.dur), allDay: false, place: '', repeat: 'daily', notify: 0 });
-    AI.learn(S, { date, start: s.start, dur: s.dur, kind: 'habit', repeat: true, urgencyDays: null }, 1);
+    S.events.push({ id: uid(), kind: 'habit', todoId: td.id, title: td.title, date, start: hm(s.start), end: hm(s.start + s.dur), allDay: false, place: '', repeat: 'daily', notify: 0 });
+    AI.learn(S, { date, start: s.start, dur: s.dur, kind: 'habit', repeat: true, urgencyDays: null, taskKey: td.id }, 1);
   }
   AI.recordOutcome(S, 'habit', picks.filter((x) => p.slots.some((s) => s.anchor === x.anchor && s.start === x.start)).length, p.slots.length);
   persist(); render(); toast(t('added'));
 }
 function addTask(td, c, cands) {
-  S.events.push({ id: uid(), kind: 'todo', todoId: td.id, title: td.title, date: c.date, start: T.toHM(c.start), end: T.toHM(c.end), allDay: false, place: '', repeat: 'none', notify: 10 });
+  S.events.push({ id: uid(), kind: 'todo', todoId: td.id, title: td.title, date: c.date, start: hm(c.start), end: hm(c.end), allDay: false, place: '', repeat: 'none', notify: 10 });
   for (const x of cands) AI.learn(S, x.ctx, x === c ? 1 : 0, x === c ? 0.2 : 0.08);
   AI.recordOutcome(S, 'task', c === cands[0] ? 1 : 0, 1);
   persist(); render(); toast(t('added'));
@@ -737,10 +890,10 @@ function addTask(td, c, cands) {
 function taskAltSheet(id) {
   const td = S.todos.find((x) => x.id === id);
   const cands = ui.proposals['t' + id];
-  openSheet(`<h2>${esc(td.title)}</h2><div class="sub" style="font-size:13px;margin-top:-8px">${t('other_times')}</div>
-    <div>${cands.map((c, k) => `<label class="opt"><input type="radio" name="k" value="${k}" ${k === 0 ? 'checked' : ''}><span>${relDay(c.date)} ${T.toHM(c.start)}〜${T.toHM(c.end)}</span><small>${whyText(c)}</small></label>`).join('')}</div>
+  openSheet(`<h2>${esc(td.title)}</h2><div class="fs13 sub" style="margin-top:-8px">${t('other_times')}</div>
+    <div>${cands.map((c, k) => `<label class="opt"><input type="radio" name="k" value="${k}" ${k === 0 ? 'checked' : ''}><span>${relDay(c.date)} ${hm(c.start)}〜${hm(c.end)}</span><small>${whyText(c)}</small></label>`).join('')}</div>
     <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer">${t('cancel')}</button><button class="btn primary" type="submit">${t('put_in')}</button></div>`,
-    (fd) => addTask(td, cands[+fd.get('k')], cands));
+  (fd) => addTask(td, cands[+fd.get('k')], cands));
 }
 
 // ---------- 設定メニュー ----------
@@ -751,8 +904,8 @@ function drawer() {
   const nav = (act, title, value = '', sub = '', inner = '') => `<${inner ? 'label' : 'button type="button"'} class="srw nav" ${inner ? '' : `data-act="${act}"`}><div class="f1"><div class="sl">${title}</div>${sub ? `<div class="ss">${sub}</div>` : ''}</div>${value ? `<span class="sv">${value}</span>` : ''}<span class="chev">${I.right}</span>${inner}</${inner ? 'label' : 'button'}>`;
   const sw = (act, on, label) => `<button type="button" class="switch" role="switch" aria-checked="${!!on}" data-act="${act}" aria-label="${label}"></button>`;
   const sec = (title, body) => `<section class="dsec"><h2>${title}</h2><div class="grp">${body}</div></section>`;
-  const layer = $('#layer');
-  layer.innerHTML = `<div class="scrim" data-act="close-layer"></div><nav class="drawer" aria-label="${t('settings')}">
+  const rh = st.rhythmWeekend ? `${st.rhythm.wake}〜${st.rhythm.sleep}／${st.rhythmWeekend.wake}〜${st.rhythmWeekend.sleep}` : `${st.rhythm.wake}〜${st.rhythm.sleep}`;
+  showLayer(`<div class="scrim" data-act="close-layer"></div><nav class="drawer" aria-label="${t('settings')}" tabindex="-1">
     <div class="dhead"><h1>${t('settings')}</h1><button class="icon-btn" style="background:var(--chip)" data-act="close-layer" aria-label="${t('menu_close')}">${I.close}</button></div>
     ${sec(t('display'),
       row(t('theme'), mseg('theme', [['light', t('light')], ['dark', t('dark')]])) +
@@ -762,27 +915,27 @@ function drawer() {
       `<div class="srw col"><div class="between"><span class="sl">${t('glass')}</span><span class="sv" id="glassv">${st.glass}%</span></div><input type="range" min="0" max="100" value="${st.glass}" data-chg="glass" aria-label="${t('glass')}"></div>` +
       row(t('fullscreen'), sw('fullscreen', st.fullscreen, t('fullscreen')), t('fullscreen_sub')))}
     ${sec(t('life_study'),
-      nav('rhythm-edit', t('rhythm'), `${st.rhythm.wake}〜${st.rhythm.sleep}`) +
+      nav('rhythm-edit', t('rhythm'), rh) +
       row(t('exam_days'), `<select class="inp sel-sm" data-chg="examDays" aria-label="${t('exam_days')}">${[3, 5, 7, 10, 14].map((n) => opt(n, n + t('days'), st.examDays)).join('')}</select>`, t('exam_days_sub', { n: st.examDays })) +
       row(t('notifications'), sw('notify', st.notify, t('notifications')), t('notify_note')))}
     ${sec(t('ics_sec'),
-      nav('account', t('fav_account'), esc(st.account || t('not_set')), t('ics_note')) +
+      `<label class="srw col"><span class="sl">${t('fav_account')}</span><input class="inp" type="email" data-chg="account" value="${esc(st.account)}" placeholder="name@gmail.com" autocomplete="email" aria-describedby="acc-note"><span class="ss" id="acc-note">${t('ics_note')}</span></label>` +
       nav('ics-export', t('ics_export'), '', t('ics_export_sub')) +
       nav('', t('ics_import'), '', t('ics_import_sub'), '<input type="file" accept=".ics,text/calendar" data-chg="ics" hidden>'))}
     ${sec(t('ai_data'),
+      nav('backup-out', t('backup_out'), '', t('backup_out_sub')) +
+      nav('', t('backup_in'), '', t('backup_in_sub'), '<input type="file" accept=".json,application/json" data-chg="restore" hidden>') +
       nav('ai-reset', t('ai_learn_row'), t('redo'), t('ai_learned', { n: S.ai.updates || 0 })) +
       nav('sample', t('sample_add')))}
-    <div class="grp" style="margin-top:24px"><button type="button" class="danger" data-act="erase">${t('reset_all')}</button></div>
-    <div class="dfoot">Hibi · ${t('offline_ready')}</div></nav>`;
-  requestAnimationFrame(() => layer.classList.add('on'));
+    <div class="grp" style="margin-top:24px"><button type="button" class="danger-row" data-act="erase">${t('reset_all')}</button></div>
+    <div class="dfoot">Hibi · ${t('offline_ready')}</div></nav>`);
 }
 
 function bgSheet() {
-  closeLayer();
-  setTimeout(() => openSheet(`<h2>${t('bg_photo')}</h2><div class="grp">
+  openSheet(`<h2>${t('bg_photo')}</h2><div class="grp">
     <label class="srw nav"><div class="f1"><div class="sl">${t('pick_photo')}</div></div><span class="chev">${I.right}</span><input type="file" accept="image/*" data-chg="bg" hidden></label>
     ${S.settings.hasBg ? `<button type="button" class="srw nav" data-act="bg-reset"><div class="f1"><div class="sl">${t('bg_back')}</div></div><span class="chev">${I.right}</span></button>` : ''}</div>
-    <button class="btn soft" type="button" data-act="close-layer">${t('close')}</button>`, () => {}), 200);
+    <button class="btn soft" type="button" data-act="close-layer">${t('close')}</button>`, () => {});
 }
 
 function goFull() {
@@ -791,38 +944,47 @@ function goFull() {
   el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
 }
 
-async function exportFile() {
-  const text = exportICS(S);
-  const file = new File([text], 'hibi.ics', { type: 'text/calendar' });
-  if (S.settings.account) toast(t('export_hint', { a: S.settings.account }));
+async function shareFile(file, okMsg) {
   try {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Hibi' }); return; }
   } catch (e) { if (e.name === 'AbortError') return; }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
-  a.download = 'hibi.ics';
+  a.download = file.name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  toast(t('export_dl'));
+  toast(okMsg);
+}
+function exportFile() {
+  if (S.settings.account) toast(t('export_hint', { a: S.settings.account }));
+  shareFile(new File([exportICS(S)], 'hibi.ics', { type: 'text/calendar' }), t('export_dl'));
+}
+function backupFile() {
+  shareFile(new File([Store.backup(S)], `hibi-backup-${TODAY().replace(/-/g, '')}.json`, { type: 'application/json' }), t('backup_saved'));
 }
 
 // ---------- 操作 ----------
 function switchTab(i) {
   ui.prevTab = ui.tab; ui.tab = i; ui.swapFrom = null;
   updateTabbar(true);
-  const ind = $('#tabbar .ind');
-  ind.classList.remove('go'); void ind.offsetWidth; ind.classList.add('go');
   const tab = $('#tabbar .t' + i);
   $('#tabbar').querySelectorAll('.tab').forEach((b) => b.classList.remove('pop'));
   void tab.offsetWidth; tab.classList.add('pop');
   render(i > ui.prevTab ? 'r' : 'l');
 }
-
+const shiftMonth = (n) => { const d = T.parseYMD(ui.month); d.setMonth(d.getMonth() + n); ui.month = T.ymd(d); };
+const STEP = {
+  'm-prev': () => { shiftMonth(-1); render('l'); }, 'm-next': () => { shiftMonth(1); render('r'); },
+  'd-prev': () => { ui.day = T.addDays(ui.day, -1); render('l'); }, 'd-next': () => { ui.day = T.addDays(ui.day, 1); render('r'); },
+  'w-prev': () => { ui.week = T.addDays(ui.week, -7); render('l'); }, 'w-next': () => { ui.week = T.addDays(ui.week, 7); render('r'); },
+  'sd-prev': () => { ui.sday = T.addDays(ui.sday, -1); render('l'); }, 'sd-next': () => { ui.sday = T.addDays(ui.sday, 1); render('r'); },
+};
+const after = (fn) => { const open = $('#layer').classList.contains('on'); if (open) closeLayer(); setTimeout(fn, open ? 360 : 0); };
 const ACT = {
+  ...STEP,
   tab: (el) => {
     const i = +el.dataset.i;
     if (i !== ui.tab) { switchTab(i); return; }
-    // いま開いているタブをもう一度押したら、最初の表示に戻す（予定なら日→月）
     if (i === 0 && ui.sched === 'day') { ui.sched = 'month'; ui.month = ui.day.slice(0, 8) + '01'; render('l'); }
   },
   seg: (el) => {
@@ -832,36 +994,51 @@ const ACT = {
     ui[el.dataset.k] = el.dataset.v; ui.swapFrom = null; render(dir);
   },
   menu: drawer, 'close-layer': closeLayer,
-  'm-prev': () => { const d = T.parseYMD(ui.month); d.setMonth(d.getMonth() - 1); ui.month = T.ymd(d); render(); },
-  'm-next': () => { const d = T.parseYMD(ui.month); d.setMonth(d.getMonth() + 1); ui.month = T.ymd(d); render(); },
-  'm-today': () => { ui.month = TODAY().slice(0, 8) + '01'; render(); },
+  'm-today': (el) => { if (el.getAttribute('aria-disabled') === 'true') return; const back = ui.month > TODAY(); ui.month = TODAY().slice(0, 8) + '01'; render(back ? 'l' : 'r'); },
+  'd-today': (el) => { if (el.getAttribute('aria-disabled') === 'true') return; const back = ui.day > TODAY(); ui.day = TODAY(); render(back ? 'l' : 'r'); },
+  'sd-today': (el) => { if (el.getAttribute('aria-disabled') === 'true') return; const back = ui.sday > TODAY(); ui.sday = TODAY(); render(back ? 'l' : 'r'); },
   cell: (el) => { ui.day = el.dataset.d; ui.sched = 'day'; render('r'); },
-  'd-prev': () => { ui.day = T.addDays(ui.day, -1); render(); }, 'd-next': () => { ui.day = T.addDays(ui.day, 1); render(); },
-  'd-pick': (el) => { ui.day = el.dataset.d; render(); },
-  'w-prev': () => { ui.week = T.addDays(ui.week, -7); render(); }, 'w-next': () => { ui.week = T.addDays(ui.week, 7); render(); },
-  'sd-prev': () => { ui.sday = T.addDays(ui.sday, -1); render(); }, 'sd-next': () => { ui.sday = T.addDays(ui.sday, 1); render(); },
+  'd-pick': (el) => { const back = el.dataset.d < ui.day; ui.day = el.dataset.d; render(back ? 'l' : 'r'); },
   'sd-open': (el) => { ui.sday = el.dataset.d; ui.study = 'day'; render('r'); },
   'go-ai': () => { ui.ai = 'study'; ui.aiDate = AI.isTestWeek(S, ui.sday) ? ui.sday : null; ui.draft = null; switchTab(3); },
   'ev-new': () => eventSheet(null, ui.sched === 'day' ? ui.day : null),
   'ev-open': (el) => eventSheet(el.dataset.id, el.dataset.d),
-  'ev-del': (el) => { S.events = S.events.filter((e) => e.id !== el.dataset.id); persist(); closeLayer(); render(); toast(t('deleted')); },
-  'ev-del-one': (el) => { const e = S.events.find((x) => x.id === el.dataset.id); (e.except ||= []).push(el.dataset.d); persist(); closeLayer(); render(); toast(t('deleted')); },
-  'todo-new': () => todoSheet(null), 'todo-open': (el, ev) => { ev.preventDefault(); todoSheet(el.dataset.id); },
-  'todo-del': (el) => { S.todos = S.todos.filter((x) => x.id !== el.dataset.id); ui.draft = null; persist(); closeLayer(); render(); toast(t('deleted')); },
+  'ev-del': (el) => {
+    const e = S.events.find((x) => x.id === el.dataset.id);
+    after(() => confirmSheet({ title: t('del_q', { t: esc(e.title) }), note: (e.repeat || 'none') !== 'none' ? t('del_rep_note') : '', verb: t('delete'),
+      onOk: () => withUndo(t('deleted'), () => { S.events = S.events.filter((x) => x.id !== e.id); }) }));
+  },
+  'ev-del-one': (el) => {
+    const e = S.events.find((x) => x.id === el.dataset.id);
+    const d = el.dataset.d;
+    after(() => confirmSheet({ title: t('del_q', { t: esc(e.title) + ' ' + md(d) }), note: t('del_one_note'), verb: t('delete'),
+      onOk: () => withUndo(t('deleted'), () => { (e.except ||= []).push(d); }) }));
+  },
+  'todo-new': () => todoSheet(null), 'todo-new-plan': () => todoSheet(null, 'plan'),
+  'todo-open': (el) => todoSheet(el.dataset.id),
+  'todo-del': (el) => {
+    const td = S.todos.find((x) => x.id === el.dataset.id);
+    after(() => confirmSheet({ title: t('del_q', { t: esc(td.title) }), note: (td.subs || []).length ? t('del_sub_note') : '', verb: t('delete'),
+      onOk: () => withUndo(t('deleted'), () => { S.todos = S.todos.filter((x) => x.id !== td.id); }) }));
+  },
   'toggle-done': () => { ui.showDone = !ui.showDone; render(); },
   'exam-new': examSheet,
-  'exam-del': (el) => { S.exams = S.exams.filter((x) => x.id !== el.dataset.id); ui.draft = null; persist(); closeLayer(); render(); },
+  'exam-del': (el) => {
+    const x = S.exams.find((y) => y.id === el.dataset.id);
+    after(() => confirmSheet({ title: t('del_q', { t: esc(x.subject + ' ' + md(x.date)) }), note: t('del_exam_note'), verb: t('delete'),
+      onOk: () => withUndo(t('deleted'), () => { S.exams = S.exams.filter((y) => y.id !== x.id); ui.aiDate = null; }) }));
+  },
   'slot-done': (el) => markBlock(el.dataset.id, true),
   'slot-toggle': (el) => { const b = S.studyPlan.find((x) => x.id === el.dataset.id); if (b && b.kind === 'study') markBlock(b.id, !b.done); },
   'slot-edit': (el) => slotSheet(+el.dataset.i),
-  'ai-prev': () => { ui.aiDate = T.addDays(ui.draft.date, -1); ui.swapFrom = null; render(); },
-  'ai-next': () => { ui.aiDate = T.addDays(ui.draft.date, 1); ui.swapFrom = null; render(); },
+  'ai-prev': () => { ui.aiDate = T.addDays(ui.draft.date, -1); ui.swapFrom = null; render('l'); },
+  'ai-next': () => { ui.aiDate = T.addDays(ui.draft.date, 1); ui.swapFrom = null; render('r'); },
   'ai-remake': () => {
-    for (const o of ui.draft.orig) if (o.kind === 'study') AI.learn(S, { date: ui.draft.date, start: o.start, dur: o.end - o.start, kind: 'study', repeat: o.repeat, urgencyDays: o.deadline ? T.dayDiff(ui.draft.date, o.deadline) : null, sameDay: true }, 0, 0.05);
+    for (const o of ui.draft.orig) if (o.kind === 'study') AI.learn(S, { date: ui.draft.date, start: o.start, dur: o.end - o.start, kind: 'study', repeat: o.repeat, subject: o.subject, urgencyDays: o.deadline ? T.dayDiff(ui.draft.date, o.deadline) : null, sameDay: true }, 0, 0.05);
     persist(); ui.draft = null; ui.swapFrom = null; render();
   },
   'ai-apply': applyPlan,
-  'rhythm-edit': () => { closeLayer(); setTimeout(rhythmSheet, $('#layer').innerHTML ? 200 : 0); },
+  'rhythm-edit': () => after(rhythmSheet),
   'habit-add': (el) => { const p = ui.proposals['h' + el.dataset.id]; addHabit(S.todos.find((x) => x.id === el.dataset.id), p.slots.map((s) => ({ anchor: s.anchor, start: s.start, dur: s.dur })), p); },
   'habit-edit': (el) => habitSheet(el.dataset.id),
   'task-add': (el) => { const c = ui.proposals['t' + el.dataset.id]; addTask(S.todos.find((x) => x.id === el.dataset.id), c[0], c); },
@@ -874,20 +1051,15 @@ const ACT = {
     if (k === 'lang') buildTabbar();
     render(); drawer();
   },
+  'bg-menu': () => after(bgSheet),
   'bg-reset': async () => { await Store.saveBg(null); S.settings.hasBg = false; persist(); applyBg(); closeLayer(); },
-  'bg-menu': bgSheet,
   fullscreen: () => {
     S.settings.fullscreen = !S.settings.fullscreen; persist();
     if (S.settings.fullscreen) goFull(); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     drawer();
   },
-  account: () => {
-    closeLayer();
-    setTimeout(() => openSheet(`<h2>${t('account_q')}</h2><label class="field"><span>Google</span><input class="inp" type="email" name="a" value="${esc(S.settings.account)}" placeholder="name@gmail.com" autocomplete="email"></label><p class="hint">${t('ics_note')}</p>
-      <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer">${t('cancel')}</button><button class="btn primary" type="submit">${t('save')}</button></div>`,
-      (fd) => { S.settings.account = (fd.get('a') || '').trim(); persist(); toast(t('saved')); }), 200);
-  },
   'ics-export': exportFile,
+  'backup-out': backupFile,
   notify: async () => {
     if (!S.settings.notify) {
       const p = await N.requestPermission();
@@ -895,16 +1067,16 @@ const ACT = {
     }
     S.settings.notify = !S.settings.notify; persist(); drawer(); N.check(S, persist);
   },
-  'ai-reset': () => { if (!confirm(t('ai_reset_q'))) return; S.ai = { w: {}, stats: {}, updates: 0 }; persist(); drawer(); toast(t('saved')); },
-  sample: () => { if (!confirm(t('sample_q'))) return; Store.sample(S); ui.draft = null; persist(); closeLayer(); render(); toast(t('saved')); },
-  erase: () => { if (confirm(t('reset_q'))) { Store.reset(); Store.saveBg(null); location.reload(); } },
+  'ai-reset': () => after(() => confirmSheet({ title: t('ai_reset_q'), note: t('ai_learned', { n: S.ai.updates || 0 }), verb: t('redo'), onOk: () => { S.ai = { w: {}, stats: {}, updates: 0 }; persist(); toast(t('saved')); } })),
+  sample: () => after(() => confirmSheet({ title: t('sample_q'), verb: t('put_in'), onOk: () => { Store.sample(S); ui.draft = null; persist(); render(); toast(t('saved')); } })),
+  erase: () => after(() => confirmSheet({ title: t('erase_q'), note: t('erase_note', { e: S.events.length, t: S.todos.length, x: S.exams.length }), verb: t('erase_verb'),
+    onOk: () => { Store.reset(); Store.saveBg(null); location.reload(); } })),
 };
 
 function markBlock(id, done) {
   const b = S.studyPlan.find((x) => x.id === id);
   if (!b) return;
   b.done = done;
-  // 計画の枠を終えたら、もとのサブタスクも、その枠がすべて終わっていれば完了にする
   if (b.subId) {
     const td = S.todos.find((x) => x.id === b.todoId);
     const sub = td && (td.subs || []).find((s) => s.id === b.subId);
@@ -919,7 +1091,6 @@ document.addEventListener('click', (ev) => {
   if (ev.target.closest('[data-grip]') || (Date.now() - lastDrag < 350 && ev.target.closest('#plan-rows'))) return;
   const el = ev.target.closest('[data-act]');
   if (!el) {
-    // 入れ替えの相手を選ぶとき
     const row = ev.target.closest('.prow');
     if (row && ui.swapFrom != null) doSwap(ui.swapFrom, +row.dataset.i);
     return;
@@ -947,6 +1118,8 @@ document.addEventListener('change', async (ev) => {
     S.settings.glass = +el.value; $('#glassv').textContent = el.value + '%'; applyLook(); persist();
   } else if (k === 'examDays') {
     S.settings.examDays = +el.value; ui.draft = null; persist(); render(); drawer();
+  } else if (k === 'account') {
+    S.settings.account = el.value.trim(); persist(); toast(t('saved'));
   } else if (k === 'bg') {
     const f = el.files[0];
     if (!f) return;
@@ -958,6 +1131,13 @@ document.addEventListener('change', async (ev) => {
     const seen = new Set(S.events.map((e) => e.title + e.date + e.start));
     const add = evs.filter((e) => !seen.has(e.title + e.date + e.start));
     S.events.push(...add); persist(); closeLayer(); render(); toast(t('imported', { n: add.length }));
+  } else if (k === 'restore') {
+    const f = el.files[0];
+    if (!f) return;
+    let next;
+    try { next = Store.restore(await f.text()); } catch (e) { toast(t('restore_bad')); return; }
+    after(() => confirmSheet({ title: t('restore_q'), note: t('restore_note'), verb: t('restore_verb'),
+      onOk: () => { S = next; S.settings.onboarded = true; ui.draft = null; persist(); applyLook(); buildTabbar(); render(); toast(t('restored')); } }));
   }
 });
 document.addEventListener('input', (ev) => { if (ev.target.dataset.chg === 'glass') { S.settings.glass = +ev.target.value; $('#glassv').textContent = ev.target.value + '%'; applyLook(); } });
@@ -993,8 +1173,7 @@ document.addEventListener('pointerdown', (ev) => {
   const g = ev.target.closest('[data-grip]');
   if (!g) return;
   const row = g.closest('.prow');
-  const rows = [...document.querySelectorAll('#plan-rows .prow')];
-  drag = { i: +g.dataset.grip, y0: ev.clientY, row, rows, h: row.offsetHeight, moved: false, target: +g.dataset.grip };
+  drag = { i: +g.dataset.grip, y0: ev.clientY, row, rows: [...document.querySelectorAll('#plan-rows .prow')], h: row.offsetHeight, moved: false, target: +g.dataset.grip };
   g.setPointerCapture(ev.pointerId);
 });
 document.addEventListener('pointermove', (ev) => {
@@ -1008,18 +1187,33 @@ document.addEventListener('pointermove', (ev) => {
   drag.rows.forEach((r, k) => r.classList.toggle('target', k === tgt && k !== drag.i));
   drag.target = tgt;
 });
-const endDrag = () => {
+document.addEventListener('pointerup', () => {
   if (!drag) return;
   const d = drag; drag = null;
   lastDrag = Date.now();
-  if (!d.moved) {
-    if (ui.swapFrom == null) { ui.swapFrom = d.i; render(); } else doSwap(ui.swapFrom, d.i);
-    return;
-  }
+  if (!d.moved) { if (ui.swapFrom == null) { ui.swapFrom = d.i; render(); } else doSwap(ui.swapFrom, d.i); return; }
   doSwap(d.i, d.target);
-};
-document.addEventListener('pointerup', endDrag);
+});
 document.addEventListener('pointercancel', () => { if (drag) { drag = null; render(); } });
+
+// ---------- 横にスワイプして、前後の月・日・週に移る ----------
+let swipe = null;
+document.addEventListener('touchstart', (ev) => {
+  if (ev.touches.length !== 1 || $('#layer').classList.contains('on')) return;
+  if (ev.target.closest('.hscroll, .prow, input, select, textarea, .tabbar')) return;
+  const z = ev.target.closest('[data-swipe]');
+  if (!z) return;
+  swipe = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, zone: z.dataset.swipe };
+}, { passive: true });
+document.addEventListener('touchend', (ev) => {
+  if (!swipe) return;
+  const s = swipe; swipe = null;
+  const dx = ev.changedTouches[0].clientX - s.x, dy = ev.changedTouches[0].clientY - s.y;
+  if (Math.abs(dx) < 70 || Math.abs(dy) > 50) return;
+  const map = { month: ['m-next', 'm-prev'], day: ['d-next', 'd-prev'], week: ['w-next', 'w-prev'], sday: ['sd-next', 'sd-prev'] };
+  const act = map[s.zone] && map[s.zone][dx < 0 ? 0 : 1];
+  if (act) STEP[act]();
+}, { passive: true });
 
 document.addEventListener('submit', (ev) => {
   if (ev.target.id !== 'onb') return;
@@ -1031,7 +1225,18 @@ document.addEventListener('submit', (ev) => {
   persist(); render('r');
 });
 document.addEventListener('pointerdown', goFull, true);
-document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && $('#layer').classList.contains('on')) closeLayer(); });
+// メニューや入力の画面が開いている間は、Tabキーの移動をその中に閉じ込める
+document.addEventListener('keydown', (ev) => {
+  const layer = $('#layer');
+  if (!layer.classList.contains('on')) return;
+  if (ev.key === 'Escape') { closeLayer(); return; }
+  if (ev.key !== 'Tab') return;
+  const items = [...layer.querySelectorAll('button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.offsetParent !== null && el.type !== 'hidden');
+  if (!items.length) return;
+  const first = items[0], last = items[items.length - 1];
+  if (ev.shiftKey && (document.activeElement === first || !layer.contains(document.activeElement))) { ev.preventDefault(); last.focus(); }
+  else if (!ev.shiftKey && (document.activeElement === last || !layer.contains(document.activeElement))) { ev.preventDefault(); first.focus(); }
+});
 window.addEventListener('resize', () => updateTabbar(false));
 
 // ---------- 起動 ----------
