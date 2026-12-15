@@ -766,8 +766,8 @@ function eventSheet(id, date, preset = {}) {
     end: (f) => (!f.allDay.checked && f.start.value === f.end.value ? t('time_same') : ''),
     endDate: (f) => (f.allDay.checked && f.endDate.value && f.endDate.value < f.date.value ? t('end_before') : ''),
   });
-  // この画面で最初に開始か終了を変えたときだけ、もう一方を30分ずらして合わせる
-  let paired = false;
+  // 新しく予定を追加するときだけ、最初に開始か終了を変えたらもう一方を30分ずらして合わせる（編集では合わせない）
+  let paired = !!id;
   const before = { start: form.start.value, end: form.end.value };
   const setTime = (name, min) => {
     const v = T.toHM(((min % 1440) + 1440) % 1440);
