@@ -430,3 +430,14 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .wi { height: 44px; display: grid; place-items: center; scroll-snap-align: center; font-size: 22px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; cursor: pointer; transition: color 120ms var(--ease); }
 .wi.on { color: var(--text); font-size: 28px; font-weight: 700; }
 [hidden] { display: none !important; }
+
+/* 予定は1色の塗りにもどす（白い面と黒い線の2色をやめる） */
+.chip { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.chip.span, .chip.span.s { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.chip.x { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.chip.more { background: transparent; color: var(--muted); box-shadow: none; }
+.legend i, .legend i.span { background: var(--accent); box-shadow: none; }
+.legend i.x { background: transparent; box-shadow: inset 0 0 0 1px var(--text); }
+.tl .blk { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.tl .blk.rest { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+.tl .blk.done { background: var(--chip); color: var(--muted); box-shadow: none; }
