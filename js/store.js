@@ -74,7 +74,7 @@ export async function loadBg() {
 export function sample(state) {
   const t = today();
   const d = (n) => addDays(t, n);
-  const ev = (title, date, start, end, extra = {}) => ({ id: uid(), title, date, start, end, allDay: false, place: '', repeat: 'none', notify: 10, kind: 'plan', ...extra });
+  const ev = (title, date, start, end, extra = {}) => ({ id: uid(), title, date, start, end, allDay: false, place: '', repeat: 'none', notify: -1, kind: 'plan', ...extra });
   state.events.push(
     ev('学校', d(0), '08:30', '15:30', { repeat: 'weekdays', notify: 0 }),
     ev('部活', d(0), '16:00', '18:00', { place: '体育館', repeat: 'weekly' }),

@@ -11,7 +11,7 @@ const persist = () => Store.save(S);
 const TODAY = () => T.today();
 
 const ui = {
-  tab: 0, prevTab: 0, sched: 'month', study: 'week', todo: 'plan', ai: 'study',
+  tab: 0, prevTab: 0, sched: 'month', study: 'week', todo: 'plan', ai: 'plan',
   month: TODAY().slice(0, 8) + '01', day: TODAY(), week: TODAY(), sday: TODAY(),
   showDone: false, draft: null, aiDate: null, swapFrom: null, sheet: null,
 };
@@ -350,7 +350,7 @@ function viewAiPlan() {
   return out;
 }
 function viewAi() {
-  const head = header(t('tab_ai')) + seg('ai', [['study', t('study_area')], ['plan', t('plan_area')]], ui.ai, true);
+  const head = header(t('tab_ai')) + seg('ai', [['plan', t('plan_area')], ['study', t('study_area')]], ui.ai, true);
   if (ui.ai === 'study') return { fill: true, html: head + viewAiStudy() };
   return { html: head + viewAiPlan() };
 }
@@ -375,18 +375,18 @@ function render(anim = false) {
     return;
   }
   $('#tabbar').hidden = false;
+  if (!$('#tabbar .ind').style.left) updateTabbar(false);
   const v = VIEWS[ui.tab]();
   const html = typeof v === 'string' ? v : v.html;
   const keep = $('.view', root)?.scrollTop || 0;
   root.innerHTML = `<main class="view${v.fill ? ' fill' : ''}${anim ? ' view-enter' : ''}">${html}</main>${v.after || ''}`;
   if (!anim) $('.view', root).scrollTop = keep;
   root.querySelectorAll('.hscroll[data-scroll]').forEach((el) => { el.scrollLeft = +el.dataset.scroll; });
-  updateTabbar(false);
 }
 
 function buildTabbar() {
   const names = [t('tab_sched'), t('tab_study'), t('tab_todo'), t('tab_ai')];
-  $('#tabbar').innerHTML = `<span class="ind"></span><div class="tabs">${TAB_ICONS.map((ic, i) => `<button class="tab" role="tab" data-act="tab" data-i="${i}" aria-label="${names[i]}" title="${names[i]}" aria-selected="${i === ui.tab}">${ic}</button>`).join('')}</div>`;
+  $('#tabbar').innerHTML = `<span class="ind"></span><div class="tabs">${TAB_ICONS.map((ic, i) => `<button class="tab t${i}" role="tab" data-act="tab" data-i="${i}" aria-label="${names[i]}" title="${names[i]}" aria-selected="${i === ui.tab}">${ic}</button>`).join('')}</div>`;
   updateTabbar(false);
 }
 function updateTabbar(animate) {
@@ -413,6 +413,7 @@ function applyLook() {
   document.documentElement.style.setProperty('--ga', ga.toFixed(3));
   document.documentElement.style.setProperty('--gb', (ga * 0.35).toFixed(3));
   $('meta[name="theme-color"]').setAttribute('content', st.theme === 'dark' ? '#0F0F10' : '#F4F4F3');
+  if ($('#bg').style.backgroundImage) blendEdges($('#bg').style.backgroundImage.slice(5, -2));
 }
 async function applyBg() {
   const el = $('#bg');
@@ -422,6 +423,32 @@ async function applyBg() {
     if (blob) url = URL.createObjectURL(blob);
   }
   el.style.backgroundImage = `url("${url}")`;
+  blendEdges(url);
+}
+// 画面の上（ステータスバー）と下の色を、背景の写真の端の色にそろえる
+function blendEdges(url) {
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas');
+      c.width = 24; c.height = 48;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.filter = 'grayscale(1) blur(1px)';
+      const r = img.width / img.height, vr = 24 / 48;
+      let sw = img.width, sh = img.height, sx = 0, sy = 0;
+      if (r > vr) { sw = img.height * vr; sx = (img.width - sw) / 2; } else { sh = img.width / vr; sy = (img.height - sh) * 0.3; }
+      g.drawImage(img, sx, sy, sw, sh, 0, 0, 24, 48);
+      const avg = (y) => { const d = g.getImageData(0, y, 24, 3).data; let v = 0; for (let k = 0; k < d.length; k += 4) v += d[k]; return v / (d.length / 4); };
+      const dark = S.settings.theme === 'dark';
+      const mix = (v) => Math.round(dark ? v * 0.36 + 8 * 0.64 : v * 0.72 + 250 * 0.28);
+      const hex = (v) => '#' + v.toString(16).padStart(2, '0').repeat(3);
+      const top = hex(mix(avg(0))), bot = hex(mix(avg(45)));
+      $('meta[name="theme-color"]').setAttribute('content', top);
+      document.documentElement.style.background = `linear-gradient(${top}, ${bot})`;
+      document.body.style.background = 'transparent';
+    } catch (e) { /* 読めない写真はそのまま */ }
+  };
+  img.src = url;
 }
 
 let toastTimer;
@@ -451,7 +478,7 @@ function closeLayer() {
 const opt = (v, l, cur) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`;
 
 function eventSheet(id, date) {
-  const e = id ? S.events.find((x) => x.id === id) : { title: '', date: date || (ui.sched === 'day' ? ui.day : TODAY()), start: '10:00', end: '11:00', allDay: false, place: '', repeat: 'none', notify: 10 };
+  const e = id ? S.events.find((x) => x.id === id) : { title: '', date: date || (ui.sched === 'day' ? ui.day : TODAY()), start: '10:00', end: '11:00', allDay: false, place: '', repeat: 'none', notify: -1 };
   if (!e) return;
   const rep = e.repeat && e.repeat !== 'none';
   const form = openSheet(`<h2>${id ? t('edit_event') : t('add_event')}</h2>
@@ -461,7 +488,7 @@ function eventSheet(id, date) {
     <div class="frow times" ${e.allDay ? 'hidden' : ''}><label class="field"><span>${t('start')}</span><input class="inp" type="time" name="start" value="${e.start}"></label><label class="field"><span>${t('end')}</span><input class="inp" type="time" name="end" value="${e.end}"></label></div>
     <label class="field"><span>${t('place')}</span><input class="inp" name="place" value="${esc(e.place || '')}"></label>
     <div class="frow"><label class="field"><span>${t('repeat')}</span><select class="inp" name="repeat">${['none', 'daily', 'weekdays', 'weekly', 'monthly'].map((r) => opt(r, t('r_' + r), e.repeat || 'none')).join('')}</select></label>
-      <label class="field"><span>${t('notify_before')}</span><select class="inp" name="notify">${[[-1, 'n_off'], [0, 'n_0'], [10, 'n_10'], [30, 'n_30'], [60, 'n_60']].map(([v, k]) => opt(v, t(k), e.notify ?? 10)).join('')}</select></label></div>
+      <label class="field"><span>${t('notify_before')}</span><select class="inp" name="notify">${[[-1, 'n_off'], [0, 'n_0'], [10, 'n_10'], [30, 'n_30'], [60, 'n_60']].map(([v, k]) => opt(v, t(k), e.notify ?? -1)).join('')}</select></label></div>
     <div class="btn-row"><button class="btn soft" type="button" data-act="close-layer">${t('cancel')}</button><button class="btn primary" type="submit">${t('save')}</button></div>
     ${id ? `<div class="btn-row">${rep ? `<button class="btn soft sm" type="button" data-act="ev-del-one" data-id="${id}" data-d="${date}">${t('delete_this')}</button>` : ''}<button class="btn soft sm" type="button" data-act="ev-del" data-id="${id}">${rep ? t('delete_all') : t('delete')}</button></div>` : ''}`,
     (fd) => {
@@ -767,12 +794,22 @@ async function exportFile() {
 // ---------- 操作 ----------
 function switchTab(i) {
   ui.prevTab = ui.tab; ui.tab = i; ui.swapFrom = null;
-  render(true);
   updateTabbar(true);
+  const ind = $('#tabbar .ind');
+  ind.classList.remove('go'); void ind.offsetWidth; ind.classList.add('go');
+  const tab = $('#tabbar .t' + i);
+  $('#tabbar').querySelectorAll('.tab').forEach((b) => b.classList.remove('pop'));
+  void tab.offsetWidth; tab.classList.add('pop');
+  render(true);
 }
 
 const ACT = {
-  tab: (el) => { const i = +el.dataset.i; if (i !== ui.tab) switchTab(i); },
+  tab: (el) => {
+    const i = +el.dataset.i;
+    if (i !== ui.tab) { switchTab(i); return; }
+    // いま開いているタブをもう一度押したら、最初の表示に戻す（予定なら日→月）
+    if (i === 0 && ui.sched === 'day') { ui.sched = 'month'; ui.month = ui.day.slice(0, 8) + '01'; render(true); }
+  },
   seg: (el) => { ui[el.dataset.k] = el.dataset.v; ui.swapFrom = null; render(true); },
   menu: drawer, 'close-layer': closeLayer,
   'm-prev': () => { const d = T.parseYMD(ui.month); d.setMonth(d.getMonth() - 1); ui.month = T.ymd(d); render(); },

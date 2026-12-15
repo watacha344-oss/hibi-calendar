@@ -48,7 +48,7 @@ export function parseICS(text) {
   const toDate = (v) => v.slice(0, 4) + '-' + v.slice(4, 6) + '-' + v.slice(6, 8);
   const toTime = (v) => (v.length >= 13 ? v.slice(9, 11) + ':' + v.slice(11, 13) : null);
   for (const l of lines) {
-    if (l === 'BEGIN:VEVENT') cur = { id: uid(), title: '', place: '', repeat: 'none', notify: 10, kind: 'plan', allDay: false };
+    if (l === 'BEGIN:VEVENT') cur = { id: uid(), title: '', place: '', repeat: 'none', notify: -1, kind: 'plan', allDay: false };
     else if (l === 'END:VEVENT' && cur) {
       if (cur.date) {
         if (!cur.start) { cur.allDay = true; cur.start = '00:00'; cur.end = '23:59'; }
