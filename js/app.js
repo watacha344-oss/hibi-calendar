@@ -229,7 +229,7 @@ function viewTodo() {
     const list = [...open, ...(ui.showDone ? done : [])];
     return {
       html: head + `<div class="label"><span>${t('by_due')}</span><span>${t('n_items', { n: open.length })}</span></div>
-        <div class="glass pad-x">${list.map(todoRows).join('') || `<div class="empty">${t('empty_todo')}</div>`}</div>
+        <div class="glass pad-x">${list.map((x) => todoRows(x)).join('') || `<div class="empty">${t('empty_todo')}</div>`}</div>
         ${done.length ? `<button class="btn sm glass" style="align-self:flex-start;color:var(--sub)" data-act="toggle-done">${ui.showDone ? t('hide_done') : t('show_done', { n: done.length })}</button>` : ''}`,
       after: fab('todo-new', t('add_todo')),
     };
@@ -379,7 +379,7 @@ function render(anim = false) {
   const v = VIEWS[ui.tab]();
   const html = typeof v === 'string' ? v : v.html;
   const keep = $('.view', root)?.scrollTop || 0;
-  root.innerHTML = `<main class="view${v.fill ? ' fill' : ''}${anim ? ' view-enter' : ''}">${html}</main>${v.after || ''}`;
+  root.innerHTML = `<main class="view${v.fill ? ' fill' : ''}${anim ? ' slide-' + (anim === 'l' ? 'l' : 'r') : ''}">${html}</main>${v.after || ''}`;
   if (!anim) $('.view', root).scrollTop = keep;
   root.querySelectorAll('.hscroll[data-scroll]').forEach((el) => { el.scrollLeft = +el.dataset.scroll; });
 }
@@ -747,33 +747,48 @@ function taskAltSheet(id) {
 function drawer() {
   const st = S.settings;
   const mseg = (key, opts) => `<div class="mseg" role="radiogroup">${opts.map(([v, l]) => `<button type="button" role="radio" aria-checked="${String(st[key]) === String(v)}" data-act="set" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
-  const row = (title, right, sub = '') => `<div class="srw"><div class="f1"><div>${title}</div>${sub ? `<div>${sub}</div>` : ''}</div>${right}</div>`;
-  const btn = (act, l) => `<button type="button" class="btn xs" data-act="${act}">${l}</button>`;
-  const chev = (act) => `<button type="button" class="round" data-act="${act}" aria-label="${t('change')}" style="margin-right:-8px;color:var(--muted)">${I.right}</button>`;
+  const row = (title, right, sub = '') => `<div class="srw"><div class="f1"><div class="sl">${title}</div>${sub ? `<div class="ss">${sub}</div>` : ''}</div>${right}</div>`;
+  const nav = (act, title, value = '', sub = '', inner = '') => `<${inner ? 'label' : 'button type="button"'} class="srw nav" ${inner ? '' : `data-act="${act}"`}><div class="f1"><div class="sl">${title}</div>${sub ? `<div class="ss">${sub}</div>` : ''}</div>${value ? `<span class="sv">${value}</span>` : ''}<span class="chev">${I.right}</span>${inner}</${inner ? 'label' : 'button'}>`;
+  const sw = (act, on, label) => `<button type="button" class="switch" role="switch" aria-checked="${!!on}" data-act="${act}" aria-label="${label}"></button>`;
+  const sec = (title, body) => `<section class="dsec"><h2>${title}</h2><div class="grp">${body}</div></section>`;
   const layer = $('#layer');
   layer.innerHTML = `<div class="scrim" data-act="close-layer"></div><nav class="drawer" aria-label="${t('settings')}">
-    <div class="between"><h1 style="font-size:22px;font-weight:700">${t('settings')}</h1><button class="icon-btn" style="background:var(--chip)" data-act="close-layer" aria-label="${t('menu_close')}">${I.close}</button></div>
-    <div class="grp-t">${t('display')}</div><div class="grp">
-      ${row(t('theme'), mseg('theme', [['light', t('light')], ['dark', t('dark')]]))}
-      ${row(t('bg_photo'), `<div class="row" style="gap:6px">${st.hasBg ? btn('bg-reset', t('reset_photo')) : ''}<label class="btn xs" style="display:inline-flex;align-items:center">${t('pick_photo')}<input type="file" accept="image/*" data-chg="bg" hidden></label></div>`)}
-      <div style="padding:12px 0 14px"><div class="between" style="font-size:15px;font-weight:500"><span>${t('glass')}</span><span class="muted" style="font-size:13px;font-weight:400" id="glassv">${st.glass}%</span></div><input type="range" min="0" max="100" value="${st.glass}" data-chg="glass" aria-label="${t('glass')}" style="margin-top:8px"></div>
-      ${row(t('language'), mseg('lang', [['ja', '日本語'], ['en', 'English']]))}
-      ${row(t('week_start'), mseg('weekStart', [[1, t('mon')], [0, t('sun')]]))}</div>
-    <div class="grp-t">${t('ics_group')}</div><div class="grp">
-      <div class="srw" style="min-height:60px"><span class="round" style="background:var(--bg);font-weight:700">G</span><div class="f1"><div>${t('fav_account')}</div><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(st.account || t('not_set'))}</div></div>${btn('account', t('change'))}</div>
-      ${row(t('ics_export'), chev('ics-export'), t('ics_export_sub'))}
-      ${row(t('ics_import'), `<label class="round" style="margin-right:-8px;color:var(--muted);cursor:pointer" aria-label="${t('ics_import')}">${I.right}<input type="file" accept=".ics,text/calendar" data-chg="ics" hidden></label>`, t('ics_import_sub'))}</div>
-    <div class="hint" style="padding:8px 4px 0">${t('ics_note')}</div>
-    <div class="grp-t">${t('life_study')}</div><div class="grp">
-      ${row(t('rhythm'), chev('rhythm-edit'), `${t('wake')} ${st.rhythm.wake}・${t('sleep')} ${st.rhythm.sleep}`)}
-      ${row(t('notifications'), `<button type="button" class="switch" role="switch" aria-checked="${st.notify}" data-act="notify" aria-label="${t('notifications')}"></button>`, t('notify_note'))}
-      ${row(t('exam_days'), `<select class="inp" style="width:96px;height:40px" data-chg="examDays">${[3, 5, 7, 10, 14].map((n) => opt(n, n + t('days'), st.examDays)).join('')}</select>`, t('exam_days_sub', { n: st.examDays }))}</div>
-    <div class="grp-t">${t('data')}</div><div class="grp">
-      ${row(t('ai_reset'), btn('ai-reset', t('reset_photo')), t('ai_learned', { n: S.ai.updates || 0 }))}
-      ${row(t('sample_add'), btn('sample', t('put_in')))}
-      ${row(t('reset_all'), btn('erase', t('delete')))}</div>
-    <div class="hint" style="padding:16px 4px 0">Hibi · ${t('offline_ready')}</div></nav>`;
+    <div class="dhead"><h1>${t('settings')}</h1><button class="icon-btn" style="background:var(--chip)" data-act="close-layer" aria-label="${t('menu_close')}">${I.close}</button></div>
+    ${sec(t('display'),
+      row(t('theme'), mseg('theme', [['light', t('light')], ['dark', t('dark')]])) +
+      row(t('language'), mseg('lang', [['ja', '日本語'], ['en', 'English']])) +
+      row(t('week_start'), mseg('weekStart', [[1, t('mon')], [0, t('sun')]])) +
+      nav('bg-menu', t('bg_photo'), st.hasBg ? t('bg_mine') : t('bg_default')) +
+      `<div class="srw col"><div class="between"><span class="sl">${t('glass')}</span><span class="sv" id="glassv">${st.glass}%</span></div><input type="range" min="0" max="100" value="${st.glass}" data-chg="glass" aria-label="${t('glass')}"></div>` +
+      row(t('fullscreen'), sw('fullscreen', st.fullscreen, t('fullscreen')), t('fullscreen_sub')))}
+    ${sec(t('life_study'),
+      nav('rhythm-edit', t('rhythm'), `${st.rhythm.wake}〜${st.rhythm.sleep}`) +
+      row(t('exam_days'), `<select class="inp sel-sm" data-chg="examDays" aria-label="${t('exam_days')}">${[3, 5, 7, 10, 14].map((n) => opt(n, n + t('days'), st.examDays)).join('')}</select>`, t('exam_days_sub', { n: st.examDays })) +
+      row(t('notifications'), sw('notify', st.notify, t('notifications')), t('notify_note')))}
+    ${sec(t('ics_sec'),
+      nav('account', t('fav_account'), esc(st.account || t('not_set')), t('ics_note')) +
+      nav('ics-export', t('ics_export'), '', t('ics_export_sub')) +
+      nav('', t('ics_import'), '', t('ics_import_sub'), '<input type="file" accept=".ics,text/calendar" data-chg="ics" hidden>'))}
+    ${sec(t('ai_data'),
+      nav('ai-reset', t('ai_learn_row'), t('redo'), t('ai_learned', { n: S.ai.updates || 0 })) +
+      nav('sample', t('sample_add')))}
+    <div class="grp" style="margin-top:24px"><button type="button" class="danger" data-act="erase">${t('reset_all')}</button></div>
+    <div class="dfoot">Hibi · ${t('offline_ready')}</div></nav>`;
   requestAnimationFrame(() => layer.classList.add('on'));
+}
+
+function bgSheet() {
+  closeLayer();
+  setTimeout(() => openSheet(`<h2>${t('bg_photo')}</h2><div class="grp">
+    <label class="srw nav"><div class="f1"><div class="sl">${t('pick_photo')}</div></div><span class="chev">${I.right}</span><input type="file" accept="image/*" data-chg="bg" hidden></label>
+    ${S.settings.hasBg ? `<button type="button" class="srw nav" data-act="bg-reset"><div class="f1"><div class="sl">${t('bg_back')}</div></div><span class="chev">${I.right}</span></button>` : ''}</div>
+    <button class="btn soft" type="button" data-act="close-layer">${t('close')}</button>`, () => {}), 200);
+}
+
+function goFull() {
+  const el = document.documentElement;
+  if (!S.settings.fullscreen || document.fullscreenElement || !el.requestFullscreen) return;
+  el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
 }
 
 async function exportFile() {
@@ -800,7 +815,7 @@ function switchTab(i) {
   const tab = $('#tabbar .t' + i);
   $('#tabbar').querySelectorAll('.tab').forEach((b) => b.classList.remove('pop'));
   void tab.offsetWidth; tab.classList.add('pop');
-  render(true);
+  render(i > ui.prevTab ? 'r' : 'l');
 }
 
 const ACT = {
@@ -808,19 +823,24 @@ const ACT = {
     const i = +el.dataset.i;
     if (i !== ui.tab) { switchTab(i); return; }
     // いま開いているタブをもう一度押したら、最初の表示に戻す（予定なら日→月）
-    if (i === 0 && ui.sched === 'day') { ui.sched = 'month'; ui.month = ui.day.slice(0, 8) + '01'; render(true); }
+    if (i === 0 && ui.sched === 'day') { ui.sched = 'month'; ui.month = ui.day.slice(0, 8) + '01'; render('l'); }
   },
-  seg: (el) => { ui[el.dataset.k] = el.dataset.v; ui.swapFrom = null; render(true); },
+  seg: (el) => {
+    if (el.getAttribute('aria-selected') === 'true') return;
+    const btns = [...el.parentNode.children];
+    const dir = btns.indexOf(el) > btns.findIndex((b) => b.getAttribute('aria-selected') === 'true') ? 'r' : 'l';
+    ui[el.dataset.k] = el.dataset.v; ui.swapFrom = null; render(dir);
+  },
   menu: drawer, 'close-layer': closeLayer,
   'm-prev': () => { const d = T.parseYMD(ui.month); d.setMonth(d.getMonth() - 1); ui.month = T.ymd(d); render(); },
   'm-next': () => { const d = T.parseYMD(ui.month); d.setMonth(d.getMonth() + 1); ui.month = T.ymd(d); render(); },
   'm-today': () => { ui.month = TODAY().slice(0, 8) + '01'; render(); },
-  cell: (el) => { ui.day = el.dataset.d; ui.sched = 'day'; render(true); },
+  cell: (el) => { ui.day = el.dataset.d; ui.sched = 'day'; render('r'); },
   'd-prev': () => { ui.day = T.addDays(ui.day, -1); render(); }, 'd-next': () => { ui.day = T.addDays(ui.day, 1); render(); },
   'd-pick': (el) => { ui.day = el.dataset.d; render(); },
   'w-prev': () => { ui.week = T.addDays(ui.week, -7); render(); }, 'w-next': () => { ui.week = T.addDays(ui.week, 7); render(); },
   'sd-prev': () => { ui.sday = T.addDays(ui.sday, -1); render(); }, 'sd-next': () => { ui.sday = T.addDays(ui.sday, 1); render(); },
-  'sd-open': (el) => { ui.sday = el.dataset.d; ui.study = 'day'; render(true); },
+  'sd-open': (el) => { ui.sday = el.dataset.d; ui.study = 'day'; render('r'); },
   'go-ai': () => { ui.ai = 'study'; ui.aiDate = AI.isTestWeek(S, ui.sday) ? ui.sday : null; ui.draft = null; switchTab(3); },
   'ev-new': () => eventSheet(null, ui.sched === 'day' ? ui.day : null),
   'ev-open': (el) => eventSheet(el.dataset.id, el.dataset.d),
@@ -854,7 +874,13 @@ const ACT = {
     if (k === 'lang') buildTabbar();
     render(); drawer();
   },
-  'bg-reset': async () => { await Store.saveBg(null); S.settings.hasBg = false; persist(); applyBg(); drawer(); },
+  'bg-reset': async () => { await Store.saveBg(null); S.settings.hasBg = false; persist(); applyBg(); closeLayer(); },
+  'bg-menu': bgSheet,
+  fullscreen: () => {
+    S.settings.fullscreen = !S.settings.fullscreen; persist();
+    if (S.settings.fullscreen) goFull(); else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    drawer();
+  },
   account: () => {
     closeLayer();
     setTimeout(() => openSheet(`<h2>${t('account_q')}</h2><label class="field"><span>Google</span><input class="inp" type="email" name="a" value="${esc(S.settings.account)}" placeholder="name@gmail.com" autocomplete="email"></label><p class="hint">${t('ics_note')}</p>
@@ -869,8 +895,8 @@ const ACT = {
     }
     S.settings.notify = !S.settings.notify; persist(); drawer(); N.check(S, persist);
   },
-  'ai-reset': () => { S.ai = { w: {}, stats: {}, updates: 0 }; persist(); drawer(); toast(t('saved')); },
-  sample: () => { Store.sample(S); ui.draft = null; persist(); closeLayer(); render(); toast(t('saved')); },
+  'ai-reset': () => { if (!confirm(t('ai_reset_q'))) return; S.ai = { w: {}, stats: {}, updates: 0 }; persist(); drawer(); toast(t('saved')); },
+  sample: () => { if (!confirm(t('sample_q'))) return; Store.sample(S); ui.draft = null; persist(); closeLayer(); render(); toast(t('saved')); },
   erase: () => { if (confirm(t('reset_q'))) { Store.reset(); Store.saveBg(null); location.reload(); } },
 };
 
@@ -924,7 +950,7 @@ document.addEventListener('change', async (ev) => {
   } else if (k === 'bg') {
     const f = el.files[0];
     if (!f) return;
-    await Store.saveBg(await shrink(f)); S.settings.hasBg = true; persist(); applyBg(); drawer();
+    await Store.saveBg(await shrink(f)); S.settings.hasBg = true; persist(); applyBg(); closeLayer();
   } else if (k === 'ics') {
     const f = el.files[0];
     if (!f) return;
@@ -1002,8 +1028,9 @@ document.addEventListener('submit', (ev) => {
   S.settings.rhythm = Object.fromEntries(['wake', 'breakfast', 'lunch', 'dinner', 'sleep'].map((k) => [k, fd.get(k)]));
   if (fd.get('sample')) Store.sample(S);
   S.settings.onboarded = true;
-  persist(); render(true);
+  persist(); render('r');
 });
+document.addEventListener('pointerdown', goFull, true);
 document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && $('#layer').classList.contains('on')) closeLayer(); });
 window.addEventListener('resize', () => updateTabbar(false));
 

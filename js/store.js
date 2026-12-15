@@ -10,7 +10,7 @@ export function defaults() {
     version: 1,
     settings: {
       theme: 'light', lang: 'ja', weekStart: 1, glass: 72, notify: false,
-      account: '', examDays: 7, dailyStudyMax: 240, onboarded: false, hasBg: false,
+      account: '', examDays: 7, dailyStudyMax: 240, onboarded: false, hasBg: false, fullscreen: false,
       rhythm: { wake: '06:40', breakfast: '07:00', lunch: '12:30', dinner: '19:30', sleep: '23:30' },
     },
     events: [], todos: [], exams: [], studyPlan: [],

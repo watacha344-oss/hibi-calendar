@@ -69,6 +69,10 @@ const D = {
   close: ['閉じる', 'Close'], wd: [['日', '月', '火', '水', '木', '金', '土'], ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']],
   wd_long: [['日曜日', '月曜日', '火曜日', '水曜日', '木曜日', '金曜日', '土曜日'], ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']],
   month_name: [['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'], ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']],
+  fullscreen: ['全画面で表示', 'Full screen'], fullscreen_sub: ['上下の帯を消します。時計なども隠れます', 'Hides the top and bottom bars, including the clock'],
+  bg_default: ['はじめの写真', 'Default'], bg_mine: ['自分の写真', 'Your photo'], bg_back: ['はじめの写真に戻す', 'Use the default photo'],
+  ics_sec: ['カレンダーファイル（ICS）', 'Calendar file (ICS)'], ai_data: ['AIとデータ', 'AI and data'], ai_learn_row: ['AIの学習', 'AI learning'],
+  ai_reset_q: ['AIの学習をやり直しますか', 'Reset what the AI has learned?'], redo: ['やり直す', 'Reset'], sample_q: ['サンプルの予定とToDoを入れますか', 'Add sample events and to-dos?'],
   start_min: ['開始時刻', 'Start time'], length: ['長さ', 'Length'], offline_ready: ['オフラインでも使えます', 'Ready to work offline'],
 };
 
