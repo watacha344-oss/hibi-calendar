@@ -79,8 +79,8 @@ function viewMonth() {
     html: header(t('tab_sched'), seg('sched', [['month', t('month')], ['day', t('day')]], 'month')) +
       `<div class="datehead"><div class="f1"><span class="big dot">${+ui.month.slice(5, 7)}</span><span style="font-size:15px;font-weight:500">${getLang() === 'en' ? t('month_name')[+ui.month.slice(5, 7) - 1] : '月'}</span><span class="muted" style="font-size:13px">${ui.month.slice(0, 4)}</span></div>
        <button class="btn-pill glass" data-act="m-today">${t('today')}</button>${navs('m-prev', 'm-next', t('prev_month'), t('next_month'))}</div>
-       <div class="glass month grow"><div class="wdays">${wd.map((x) => `<span>${x}</span>`).join('')}</div><div class="mgrid" style="grid-template-rows:repeat(${rows},minmax(0,1fr))">${grid}</div></div>
-       <div class="legend"><span><i></i>${t('legend_plan')}</span><span><i class="x"></i>${t('legend_exam')}</span></div>`,
+       <div class="glass month grow"><div class="wdays">${wd.map((x) => `<span>${x}</span>`).join('')}</div><div class="mgrid" style="grid-template-rows:repeat(${rows},minmax(0,1fr))">${grid}</div>
+       <div class="legend"><span><i></i>${t('legend_plan')}</span><span><i class="x"></i>${t('legend_exam')}</span></div></div>`,
     after: fab('ev-new', t('add_event')),
   };
 }
