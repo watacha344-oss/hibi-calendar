@@ -1,5 +1,5 @@
 // オフラインでも開けるように、アプリの本体を端末に保存する。
-const VERSION = 'hibi-v4';
+const VERSION = 'hibi-v5';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/ai.js', 'js/time.js', 'js/store.js', 'js/i18n.js', 'js/ics.js', 'js/notify.js',
