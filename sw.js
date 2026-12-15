@@ -1,9 +1,9 @@
 // オフラインでも開けるように、アプリの本体を端末に保存する。
-const VERSION = 'hibi-v1';
+const VERSION = 'hibi-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/ai.js', 'js/time.js', 'js/store.js', 'js/i18n.js', 'js/ics.js', 'js/notify.js',
-  'img/bg.jpg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png',
+  'img/bg.jpg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (e) => {
