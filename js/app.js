@@ -766,7 +766,26 @@ function eventSheet(id, date, preset = {}) {
     end: (f) => (!f.allDay.checked && f.start.value === f.end.value ? t('time_same') : ''),
     endDate: (f) => (f.allDay.checked && f.endDate.value && f.endDate.value < f.date.value ? t('end_before') : ''),
   });
-  form.addEventListener('change', () => {
+  // この画面で最初に開始か終了を変えたときだけ、もう一方を30分ずらして合わせる
+  let paired = false;
+  const before = { start: form.start.value, end: form.end.value };
+  const setTime = (name, min) => {
+    const v = T.toHM(((min % 1440) + 1440) % 1440);
+    form[name].value = v;
+    const b = form[name].nextElementSibling;
+    if (b && b.classList.contains('tbtn')) b.textContent = v;
+    before[name] = v;
+  };
+  form.addEventListener('change', (ev) => {
+    const n = ev.target.name;
+    if ((n === 'start' || n === 'end') && ev.target.value !== before[n]) {
+      before[n] = ev.target.value;
+      if (!paired) {
+        paired = true;
+        if (n === 'start') setTime('end', T.toMin(form.start.value) + 30);
+        else setTime('start', T.toMin(form.end.value) - 30);
+      }
+    }
     form.querySelector('.times').hidden = form.allDay.checked;
     form.querySelector('.enddate').hidden = !form.allDay.checked;
     form.querySelector('.onote').hidden = form.allDay.checked || !(form.end.value && form.start.value && form.end.value < form.start.value);
