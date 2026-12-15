@@ -14,7 +14,7 @@ const TODAY = () => T.today();
 const ui = {
   tab: 0, prevTab: 0, sched: 'month', study: 'week', todo: 'plan', ai: 'plan',
   month: TODAY().slice(0, 8) + '01', day: TODAY(), week: TODAY(), sday: TODAY(),
-  showDone: false, draft: null, aiDate: null, swapFrom: null, proposals: {}, propCache: null,
+  showDone: false, selDay: null, segAnim: null, draft: null, aiDate: null, swapFrom: null, proposals: {}, propCache: null,
 };
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -42,6 +42,7 @@ const TAB_ICONS = [
 const wdName = (d) => t('wd')[T.weekday(d)];
 const md = (d) => (getLang() === 'en' ? `${wdName(d)} ${+d.slice(5, 7)}/${+d.slice(8)}` : `${+d.slice(5, 7)}/${+d.slice(8)}（${wdName(d)}）`);
 const mdShort = (d) => `${+d.slice(5, 7)}/${+d.slice(8)}`;
+const monName = (m) => (getLang() === 'en' ? t('month_name')[m].slice(0, 3) : t('month_name')[m]);
 const relDay = (d) => (d === TODAY() ? t('today') : md(d));
 const hm = (m) => T.toHM(m);
 function fmtDur(min) {
@@ -59,14 +60,14 @@ function header(title, right = '') {
   return `<div class="hdr"><button class="icon-btn glass" data-act="menu" aria-label="${t('menu_open')}">${I.menu}</button><h1>${esc(title)}</h1>${right}</div>`;
 }
 function seg(key, opts, cur, full = false) {
-  return `<div class="seg glass${full ? ' full' : ''}" role="tablist">${opts.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-act="seg" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
+  return `<div class="seg glass has-ind${full ? ' full' : ''}" role="tablist" data-seg="${key}"><span class="sind" aria-hidden="true"><i></i></span>${opts.map(([v, l]) => `<button role="tab" aria-selected="${v === cur}" data-act="seg" data-k="${key}" data-v="${v}">${l}</button>`).join('')}</div>`;
 }
 const navs = (a, b, la, lb) => `<div class="navs"><button class="round glass" data-act="${a}" aria-label="${la}">${I.left}</button><button class="round glass" data-act="${b}" aria-label="${lb}">${I.right}</button></div>`;
 const fab = (act, label) => `<button class="fab" data-act="${act}" aria-label="${label}" title="${label}">${I.plus}</button>`;
 const todayBtn = (act, isNow) => `<button class="btn-pill glass" data-act="${act}" ${isNow ? 'aria-disabled="true"' : ''}>${t('today')}</button>`;
 const bar = (ratio) => `<div class="bar"><i style="transform:scaleX(${Math.max(0, Math.min(1, ratio)).toFixed(3)})"></i></div>`;
 function dateHead(d, extra, prev, next, todayAct) {
-  return `<div class="datehead"><div class="f1"><span class="fs40 dot">${+d.slice(8)}</span><span class="fs15 w5">${t('wd_long')[T.weekday(d)]}</span><span class="fs13 muted">${t('month_name')[+d.slice(5, 7) - 1]}</span>${extra || ''}</div>${todayAct ? todayBtn(todayAct, d === TODAY()) : ''}${navs(prev, next, t('prev_day'), t('next_day'))}</div>`;
+  return `<div class="datehead"><div class="f1"><span class="fs40 dot">${+d.slice(8)}</span><span class="fs15 w5">${t('wd_long')[T.weekday(d)]}</span><span class="fs13 muted">${monName(+d.slice(5, 7) - 1)}</span>${extra || ''}</div>${todayAct ? todayBtn(todayAct, d === TODAY()) : ''}${navs(prev, next, t('prev_day'), t('next_day'))}</div>`;
 }
 
 // ---------- 予定：月 ----------
@@ -88,19 +89,24 @@ function viewMonth() {
     const chips = [];
     for (const e of evs) {
       if (AI.isMultiDay(e)) {
-        const s = d === e.date || col === 0, en = d === e.endDate || col === 6;
-        chips.push(`<span class="chip span${s ? ' s' : ''}${en ? ' e' : ''}${s ? '' : ' c'}">${esc(e.title)}</span>`);
+        // 週の中では1本の帯にする。帯の始まりのマスだけに描き、続きのマスは場所だけ空ける
+        if (d === e.date || col === 0) {
+          const n = Math.min(T.dayDiff(d, e.endDate), 6 - col) + 1;
+          const endsHere = T.dayDiff(d, e.endDate) <= 6 - col;
+          chips.push(`<span class="chip span${d === e.date ? ' s' : ''}${endsHere ? ' e' : ''}" style="width:calc(${n * 100}% + ${4 * (n - 1)}px)">${esc(e.title)}</span>`);
+        } else chips.push('<span class="chip span ph" aria-hidden="true"></span>');
       } else chips.push(`<span class="chip">${esc(e.title)}</span>`);
     }
     for (const x of examsBy[d] || []) chips.push(`<span class="chip x">${esc(x.subject)}</span>`);
-    const shown = chips.slice(0, max).join('') + (chips.length > max ? `<span class="chip more">+${chips.length - max}</span>` : '');
-    return `<button class="cell${out ? ' out' : ''}${w === 0 || w === 6 ? ' we' : ''}${d === today ? ' today' : ''}" data-act="cell" data-d="${d}" aria-label="${md(d)}"><span class="n">${+d.slice(8)}</span>${shown}</button>`;
+    const fit = chips.length > max ? max - 1 : max; // 「+n」も1行ぶんとして数える
+    const shown = chips.slice(0, fit).join('') + (chips.length > fit ? `<span class="chip more">+${chips.length - fit}</span>` : '');
+    return `<button class="cell${out ? ' out' : ''}${w === 0 || w === 6 ? ' we' : ''}${d === today ? ' today' : ''}${d === ui.selDay ? ' sel' : ''}" data-act="cell" data-d="${d}" aria-label="${md(d)}"><span class="n">${+d.slice(8)}</span>${shown}</button>`;
   }).join('');
   const isNow = ui.month.slice(0, 7) === today.slice(0, 7);
   return {
     fill: true,
     html: header(t('tab_sched'), seg('sched', [['month', t('month')], ['day', t('day')]], 'month')) +
-      `<div class="datehead"><div class="f1"><span class="fs40 dot">${+ui.month.slice(5, 7)}</span><span class="fs15 w5">${getLang() === 'en' ? t('month_name')[+ui.month.slice(5, 7) - 1] : '月'}</span><span class="fs13 muted">${ui.month.slice(0, 4)}</span></div>
+      `<div class="datehead"><div class="f1 nowrap"><span class="fs40 dot">${+ui.month.slice(5, 7)}</span><span class="fs15 w5">${getLang() === 'en' ? monName(+ui.month.slice(5, 7) - 1) : '月'}</span><span class="fs13 muted">${ui.month.slice(0, 4)}</span></div>
        ${todayBtn('m-today', isNow)}${navs('m-prev', 'm-next', t('prev_month'), t('next_month'))}</div>
        <div class="glass month grow" data-swipe="month"><div class="wdays">${wd.map((x) => `<span>${x}</span>`).join('')}</div>
        <div class="mgrid" style="grid-template-rows:repeat(${rows},minmax(0,1fr))">${grid}</div>
@@ -135,15 +141,21 @@ function viewDay() {
   }
   const nl = Math.max(1, lanes.length);
   const lh = Math.floor(88 / nl);
-  const ticks = Array.from({ length: H1 - H0 }, (_, i) => `<span class="vline" style="left:${i * HW}px"></span><span class="tick" style="left:${i * HW}px">${T.pad(H0 + i)}:00</span>`).join('');
   const x = (m) => (Math.max(m, H0 * 60) / 60 - H0) * HW;
+  const nowX = now > H0 * 60 ? x(now) : null;
+  // 今の時刻の札と重なる目盛りの文字は出さない
+  const ticks = Array.from({ length: H1 - H0 }, (_, i) => {
+    const tx = i * HW;
+    const hide = nowX != null && tx < nowX + 30 && tx + 40 > nowX - 22;
+    return `<span class="vline" style="left:${tx}px"></span>${hide ? '' : `<span class="tick" style="left:${tx}px">${T.pad(H0 + i)}:00</span>`}`;
+  }).join('');
   const tl = items.filter((it) => it.en > H0 * 60).map(({ e, s, en, lane }) => {
     const live = now >= s && now < en;
     return `<button class="blk${live ? ' now' : ''}" data-act="ev-open" data-id="${e.id}" data-d="${d}" style="left:${x(s) + 2}px;width:${Math.max(44, x(en) - x(s) - 4)}px;top:${36 + lane * lh}px;height:${lh - 4}px"><span class="stick"><b>${esc(e.title)}</b><small>${timeRange(e)}</small></span></button>`;
   }).join('');
   let nowHtml = '';
-  if (now > H0 * 60) {
-    const nx = x(now);
+  if (nowX != null) {
+    const nx = nowX;
     nowHtml = `<span class="nowline" style="left:${nx}px"></span><span class="nowtag" style="left:${nx - 18}px">${hm(now)}</span>`;
   }
   const first = items.find((it) => it.en > H0 * 60);
@@ -430,6 +442,7 @@ function render(anim = false) {
   if (!S.settings.onboarded) {
     root.innerHTML = viewOnboarding();
     $('#tabbar').hidden = true;
+    upgradeTimes(root);
     return;
   }
   $('#tabbar').hidden = false;
@@ -445,6 +458,90 @@ function render(anim = false) {
   $('.view', root).scrollTop = keepY;
   root.querySelectorAll('.hscroll').forEach((el) => { el.scrollLeft = keepX[el.dataset.k] ?? +(el.dataset.scroll || 0); });
   lastKey = key;
+  placeSegs(root);
+  upgradeTimes(root);
+}
+
+// 表示を切り替える小さなタブも、下のタブと同じように黒い面がすべって伸び縮みする
+function placeSegs(root) {
+  const anim = ui.segAnim;
+  ui.segAnim = null;
+  root.querySelectorAll('.seg.has-ind').forEach((sg) => {
+    const btns = [...sg.querySelectorAll('button')];
+    const idx = btns.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+    const ind = sg.querySelector('.sind');
+    if (idx < 0 || !btns[idx].offsetWidth) return;
+    const at = (b) => { ind.style.width = b.offsetWidth + 'px'; ind.style.transform = `translateX(${b.offsetLeft}px)`; };
+    if (anim && anim.k === sg.dataset.seg && btns[anim.from]) {
+      ind.style.transition = 'none';
+      at(btns[anim.from]);
+      void ind.offsetWidth;
+      ind.style.transition = '';
+      ind.style.setProperty('--o', idx > anim.from ? '0%' : '100%');
+      ind.classList.remove('go'); void ind.offsetWidth; ind.classList.add('go');
+    } else ind.style.transition = 'none';
+    at(btns[idx]);
+    if (!anim || anim.k !== sg.dataset.seg) { void ind.offsetWidth; ind.style.transition = ''; }
+  });
+}
+
+// ---------- 時刻を選ぶ（24時間で、午前・午後をまちがえない） ----------
+function upgradeTimes(root) {
+  root.querySelectorAll('input[type=time]').forEach((inp) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = (inp.className ? inp.className + ' ' : '') + 'tbtn';
+    if (inp.getAttribute('style')) b.setAttribute('style', inp.getAttribute('style'));
+    const lab = inp.getAttribute('aria-label') || inp.closest('label')?.querySelector('span')?.textContent || '';
+    b.setAttribute('aria-label', lab);
+    b.textContent = inp.value || '--:--';
+    b.dataset.step = Math.max(1, Math.round((+inp.getAttribute('step') || 300) / 60));
+    inp.type = 'hidden';
+    inp.after(b);
+    b._inp = inp;
+    b.addEventListener('click', () => openTimePicker(b, lab));
+  });
+}
+function openTimePicker(btn, label) {
+  const inp = btn._inp;
+  const tp = $('#tp');
+  let [h, m] = (inp.value || '10:00').split(':').map(Number);
+  const step = btn.dataset.step >= 5 ? 5 : +btn.dataset.step || 5;
+  const mins = Array.from({ length: 60 / step }, (_, i) => i * step);
+  const draw = () => {
+    tp.querySelector('.tp-val').textContent = `${T.pad(h)}:${T.pad(m)}`;
+    tp.querySelectorAll('[data-h]').forEach((x) => x.setAttribute('aria-pressed', String(+x.dataset.h === h)));
+    tp.querySelectorAll('[data-m]').forEach((x) => x.setAttribute('aria-pressed', String(+x.dataset.m === m)));
+  };
+  tp.innerHTML = `<div class="tp-scrim" data-tp="no"></div><div class="tp" role="dialog" aria-modal="true" aria-label="${esc(label || t('tp_title'))}" tabindex="-1">
+    <div class="between"><span class="fs13 sub">${esc(label || t('tp_title'))}</span><span class="tp-val fs22 w7 dot"></span></div>
+    <div class="tp-lab fs13 sub">${t('tp_hour')}</div>
+    <div class="tp-grid">${Array.from({ length: 24 }, (_, i) => `<button type="button" data-h="${i}">${i}</button>`).join('')}</div>
+    <div class="tp-lab fs13 sub">${t('tp_min')}</div>
+    <div class="tp-grid">${mins.map((v) => `<button type="button" data-m="${v}">${T.pad(v)}</button>`).join('')}</div>
+    <div class="btn-row"><button type="button" class="btn soft" data-tp="no">${t('cancel')}</button><button type="button" class="btn primary" data-tp="ok">${t('tp_ok')}</button></div></div>`;
+  draw();
+  tp.classList.add('on');
+  setTimeout(() => tp.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true }), 40);
+  tp.onclick = (e) => {
+    const x = e.target.closest('button, .tp-scrim');
+    if (!x) return;
+    if (x.dataset.h != null) { h = +x.dataset.h; draw(); return; }
+    if (x.dataset.m != null) { m = +x.dataset.m; draw(); return; }
+    if (x.dataset.tp === 'ok') {
+      inp.value = `${T.pad(h)}:${T.pad(m)}`;
+      btn.textContent = inp.value;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    if (x.dataset.tp) closeTimePicker(btn);
+  };
+}
+function closeTimePicker(btn) {
+  const tp = $('#tp');
+  tp.classList.remove('on');
+  setTimeout(() => { if (!tp.classList.contains('on')) tp.innerHTML = ''; }, 260);
+  if (btn) btn.focus({ preventScroll: true });
 }
 
 function buildTabbar() {
@@ -535,6 +632,8 @@ function showLayer(html, focusSel) {
   const layer = $('#layer');
   if (!layer.classList.contains('on')) lastFocus = document.activeElement;
   layer.innerHTML = html;
+  upgradeTimes(layer);
+  placeSegs(layer);
   requestAnimationFrame(() => layer.classList.add('on'));
   const target = (focusSel && $(focusSel, layer)) || $('.sheet, .drawer', layer);
   setTimeout(() => target && target.focus({ preventScroll: true }), 60);
@@ -596,8 +695,8 @@ function validator(form, rules) {
 
 const opt = (v, l, cur) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`;
 
-function eventSheet(id, date) {
-  const base = { title: '', date: date || (ui.sched === 'day' ? ui.day : TODAY()), start: '10:00', end: '11:00', allDay: false, endDate: '', place: '', repeat: 'none', notify: -1 };
+function eventSheet(id, date, preset = {}) {
+  const base = { title: '', date: date || (ui.sched === 'day' ? ui.day : ui.selDay || TODAY()), start: '10:00', end: '11:00', allDay: false, endDate: '', place: '', repeat: 'none', notify: -1, ...preset };
   const e = id ? S.events.find((x) => x.id === id) : base;
   if (!e) return;
   const rep = (e.repeat || 'none') !== 'none';
@@ -985,19 +1084,28 @@ const ACT = {
   tab: (el) => {
     const i = +el.dataset.i;
     if (i !== ui.tab) { switchTab(i); return; }
-    if (i === 0 && ui.sched === 'day') { ui.sched = 'month'; ui.month = ui.day.slice(0, 8) + '01'; render('l'); }
+    // 予定のタブをもう一度押すと、月と日を切り替える
+    if (i === 0 && ui.sched === 'day') { ui.sched = 'month'; ui.month = ui.day.slice(0, 8) + '01'; ui.selDay = ui.day; ui.segAnim = { k: 'sched', from: 1 }; render('l'); }
+    else if (i === 0) { ui.sched = 'day'; ui.day = ui.selDay || TODAY(); ui.segAnim = { k: 'sched', from: 0 }; render('r'); }
   },
   seg: (el) => {
     if (el.getAttribute('aria-selected') === 'true') return;
-    const btns = [...el.parentNode.children];
-    const dir = btns.indexOf(el) > btns.findIndex((b) => b.getAttribute('aria-selected') === 'true') ? 'r' : 'l';
+    const btns = [...el.parentNode.querySelectorAll('button')];
+    const from = btns.findIndex((b) => b.getAttribute('aria-selected') === 'true');
+    const dir = btns.indexOf(el) > from ? 'r' : 'l';
+    ui.segAnim = { k: el.dataset.k, from };
+    if (el.dataset.k === 'sched' && el.dataset.v === 'day') ui.day = ui.selDay || ui.day;
     ui[el.dataset.k] = el.dataset.v; ui.swapFrom = null; render(dir);
   },
   menu: drawer, 'close-layer': closeLayer,
   'm-today': (el) => { if (el.getAttribute('aria-disabled') === 'true') return; const back = ui.month > TODAY(); ui.month = TODAY().slice(0, 8) + '01'; render(back ? 'l' : 'r'); },
   'd-today': (el) => { if (el.getAttribute('aria-disabled') === 'true') return; const back = ui.day > TODAY(); ui.day = TODAY(); render(back ? 'l' : 'r'); },
   'sd-today': (el) => { if (el.getAttribute('aria-disabled') === 'true') return; const back = ui.sday > TODAY(); ui.sday = TODAY(); render(back ? 'l' : 'r'); },
-  cell: (el) => { ui.day = el.dataset.d; ui.sched = 'day'; render('r'); },
+  cell: (el) => {
+    if (Date.now() - range.endedAt < 500) return;
+    markSel(el.dataset.d);
+    setTimeout(() => { ui.day = el.dataset.d; ui.sched = 'day'; ui.segAnim = { k: 'sched', from: 0 }; render('r'); }, 180);
+  },
   'd-pick': (el) => { const back = el.dataset.d < ui.day; ui.day = el.dataset.d; render(back ? 'l' : 'r'); },
   'sd-open': (el) => { ui.sday = el.dataset.d; ui.study = 'day'; render('r'); },
   'go-ai': () => { ui.ai = 'study'; ui.aiDate = AI.isTestWeek(S, ui.sday) ? ui.sday : null; ui.draft = null; switchTab(3); },
@@ -1196,6 +1304,53 @@ document.addEventListener('pointerup', () => {
 });
 document.addEventListener('pointercancel', () => { if (drag) { drag = null; render(); } });
 
+// ---------- 月のカレンダー：タップで枠、長押ししてなぞると何日も続く予定を作る ----------
+const range = { timer: 0, on: false, a: null, b: null, endedAt: 0, x: 0, y: 0 };
+function markSel(d) {
+  ui.selDay = d;
+  document.querySelectorAll('.mgrid .cell').forEach((c) => c.classList.toggle('sel', c.dataset.d === d));
+}
+function paintRange() {
+  const [lo, hi] = [range.a, range.b].sort();
+  document.querySelectorAll('.mgrid .cell').forEach((c) => {
+    const inR = c.dataset.d >= lo && c.dataset.d <= hi;
+    c.classList.toggle('rng', inR);
+    c.classList.toggle('rs', c.dataset.d === lo);
+    c.classList.toggle('re', c.dataset.d === hi);
+  });
+}
+document.addEventListener('pointerdown', (ev) => {
+  const c = ev.target.closest('.mgrid .cell');
+  if (!c || ev.button > 0) return;
+  range.x = ev.clientX; range.y = ev.clientY;
+  clearTimeout(range.timer);
+  range.timer = setTimeout(() => {
+    range.on = true; range.a = range.b = c.dataset.d;
+    markSel(c.dataset.d); paintRange();
+    if (navigator.vibrate) navigator.vibrate(12);
+  }, 380);
+});
+document.addEventListener('pointermove', (ev) => {
+  if (!range.on) {
+    if (range.timer && Math.hypot(ev.clientX - range.x, ev.clientY - range.y) > 10) { clearTimeout(range.timer); range.timer = 0; }
+    return;
+  }
+  const c = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.mgrid .cell');
+  if (c && c.dataset.d !== range.b) { range.b = c.dataset.d; paintRange(); }
+});
+function endRange() {
+  clearTimeout(range.timer); range.timer = 0;
+  if (!range.on) return;
+  range.on = false; range.endedAt = Date.now();
+  const [lo, hi] = [range.a, range.b].sort();
+  document.querySelectorAll('.mgrid .cell').forEach((c) => c.classList.remove('rng', 'rs', 're'));
+  markSel(lo);
+  eventSheet(null, lo, lo === hi ? {} : { allDay: true, endDate: hi });
+}
+document.addEventListener('pointerup', endRange);
+document.addEventListener('pointercancel', endRange);
+document.addEventListener('contextmenu', (ev) => { if (ev.target.closest('.mgrid')) ev.preventDefault(); });
+
 // ---------- 横にスワイプして、前後の月・日・週に移る ----------
 let swipe = null;
 document.addEventListener('touchstart', (ev) => {
@@ -1208,6 +1363,7 @@ document.addEventListener('touchstart', (ev) => {
 document.addEventListener('touchend', (ev) => {
   if (!swipe) return;
   const s = swipe; swipe = null;
+  if (range.on || Date.now() - range.endedAt < 500) return;
   const dx = ev.changedTouches[0].clientX - s.x, dy = ev.changedTouches[0].clientY - s.y;
   if (Math.abs(dx) < 70 || Math.abs(dy) > 50) return;
   const map = { month: ['m-next', 'm-prev'], day: ['d-next', 'd-prev'], week: ['w-next', 'w-prev'], sday: ['sd-next', 'sd-prev'] };
@@ -1227,6 +1383,17 @@ document.addEventListener('submit', (ev) => {
 document.addEventListener('pointerdown', goFull, true);
 // メニューや入力の画面が開いている間は、Tabキーの移動をその中に閉じ込める
 document.addEventListener('keydown', (ev) => {
+  const tp = $('#tp');
+  if (tp.classList.contains('on')) {
+    if (ev.key === 'Escape') { closeTimePicker(); return; }
+    if (ev.key === 'Tab') {
+      const items = [...tp.querySelectorAll('button')];
+      const i = items.indexOf(document.activeElement);
+      if (ev.shiftKey && i <= 0) { ev.preventDefault(); items[items.length - 1].focus(); }
+      else if (!ev.shiftKey && (i === items.length - 1 || i < 0)) { ev.preventDefault(); items[0].focus(); }
+    }
+    return;
+  }
   const layer = $('#layer');
   if (!layer.classList.contains('on')) return;
   if (ev.key === 'Escape') { closeLayer(); return; }
@@ -1237,7 +1404,7 @@ document.addEventListener('keydown', (ev) => {
   if (ev.shiftKey && (document.activeElement === first || !layer.contains(document.activeElement))) { ev.preventDefault(); last.focus(); }
   else if (!ev.shiftKey && (document.activeElement === last || !layer.contains(document.activeElement))) { ev.preventDefault(); first.focus(); }
 });
-window.addEventListener('resize', () => updateTabbar(false));
+window.addEventListener('resize', () => { updateTabbar(false); placeSegs(document); });
 
 // ---------- 起動 ----------
 applyLook();

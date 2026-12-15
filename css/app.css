@@ -339,8 +339,8 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .trow-in input { height: 44px; padding: 0 12px; border: none; border-radius: var(--r-ctl); background: var(--chip); font-size: 15px; font-weight: 700; }
 
 /* 切り替えの動き：ヘッダーは固定し、ほかを進む向きに合わせて左右から小さくすべり込ませる */
-.view.slide-r > :not(.hdr) { animation: inR 300ms var(--ease); }
-.view.slide-l > :not(.hdr) { animation: inL 300ms var(--ease); }
+.view.slide-r > :not(.hdr):not(.seg) { animation: inR 300ms var(--ease); }
+.view.slide-l > :not(.hdr):not(.seg) { animation: inL 300ms var(--ease); }
 @keyframes inR { from { transform: translateX(20px); } to { transform: none; } }
 @keyframes inL { from { transform: translateX(-20px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; animation: none !important; } }
@@ -354,3 +354,74 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .legend span { white-space: nowrap; }
 /* スイッチの見た目は52×32のまま、押せる範囲は44以上にする */
 .switch::before { content: ''; position: absolute; inset: -6px -2px; }
+
+/* ===== 角の丸みとボタンの大きさは前の版にもどす（押せる範囲だけは見えない部分で44pxを保つ） ===== */
+.glass { border-radius: 24px; }
+.icon-btn { border-radius: 16px; }
+.round { width: 40px; height: 40px; border-radius: 20px; position: relative; }
+.btn-pill { height: 40px; padding: 0 16px; border-radius: 20px; position: relative; }
+.seg { gap: 4px; padding: 4px; border-radius: 22px; position: relative; }
+.seg button { height: 28px; min-width: 0; padding: 0 16px; border-radius: 14px; font-size: 14px; position: relative; }
+.seg.full button { height: 32px; border-radius: 16px; padding: 0 8px; }
+.btn { border-radius: 24px; }
+.btn.sm { height: 40px; border-radius: 20px; position: relative; }
+.fab { border-radius: 20px; }
+.wstrip { border-radius: 22px; } .wstrip button { border-radius: 18px; }
+.blk { border-radius: 16px; }
+.grp { border-radius: 18px; }
+.mseg { border-radius: 18px; } .mseg button { height: 32px; border-radius: 16px; position: relative; }
+.switch { width: 48px; height: 28px; border-radius: 14px; }
+.switch::after { top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; }
+.inp { border-radius: 14px; }
+.toast { border-radius: 22px; }
+.fcol { border-radius: 16px; } .fitem { border-radius: 10px; }
+.round::before, .btn-pill::before, .btn.sm::before, .mseg button::before { content: ''; position: absolute; inset: -2px; }
+.seg button::before { content: ''; position: absolute; inset: -8px -2px; }
+.seg.full button::before { inset: -6px -2px; }
+.switch::before { inset: -8px -2px; }
+
+/* すべる表示タブ */
+.seg.has-ind button[aria-selected="true"] { background: transparent; }
+.seg .sind { position: absolute; top: 4px; bottom: 4px; left: 0; transition: transform 420ms var(--ease), width 0s; --o: 0%; pointer-events: none; }
+.seg .sind i { position: absolute; inset: 0; border-radius: 14px; background: var(--accent); transform-origin: var(--o) 50%; }
+.seg.full .sind i { border-radius: 16px; }
+.seg .sind.go i { animation: stretch 420ms var(--ease); }
+.seg.has-ind button { z-index: 1; }
+
+/* 英語の月の見出しが折り返さないように */
+.datehead .f1.nowrap { flex-wrap: nowrap; white-space: nowrap; min-width: 0; }
+
+/* 月のマス：選んだ日は枠、長押しでなぞった範囲は面で示す */
+.cell { overflow: visible; position: relative; -webkit-touch-callout: none; }
+.cell::after { content: ''; position: absolute; inset: 1px 1px 0; border-radius: 10px; pointer-events: none; transition: box-shadow 140ms var(--ease), background-color 140ms var(--ease); z-index: 2; }
+.mgrid { touch-action: none; }
+.cell.sel::after { box-shadow: inset 0 0 0 2px var(--text); }
+.cell.rng::after { background: rgba(var(--ink), .1); box-shadow: none; border-radius: 0; left: 0; right: 0; }
+.cell.rng.rs::after { border-top-left-radius: 10px; border-bottom-left-radius: 10px; left: 1px; box-shadow: inset 2px 0 0 var(--text); }
+.cell.rng.re::after { border-top-right-radius: 10px; border-bottom-right-radius: 10px; right: 1px; }
+.cell.rng.rs.re::after { box-shadow: inset 0 0 0 2px var(--text); }
+.cell > .chip:not(.span) { max-width: 100%; }
+.chip.span { margin: 0; border-radius: 0; position: relative; z-index: 1; flex: none; text-overflow: ellipsis; }
+.chip.span.s { border-radius: var(--r-sm) 0 0 var(--r-sm); }
+.chip.span.e { border-top-right-radius: var(--r-sm); border-bottom-right-radius: var(--r-sm); }
+.chip.span.ph { visibility: hidden; }
+
+/* 今の時刻の線は予定のブロックの下を通す（今の予定は塗りつぶしなので文字に重ならない） */
+.tl .nowline { z-index: 0; }
+.tl .blk { z-index: 1; }
+.tl .nowtag { z-index: 2; }
+
+/* 時刻を選ぶ画面 */
+.tbtn { text-align: left; font-variant-numeric: tabular-nums; }
+.trow-in .tbtn { height: 44px; padding: 0 12px; border-radius: 12px; background: var(--chip); font-size: 15px; font-weight: 700; flex: none; }
+.tp-layer { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+.tp-layer.on { pointer-events: auto; }
+.tp-scrim { position: absolute; inset: 0; background: rgba(0,0,0,.32); opacity: 0; transition: opacity 200ms var(--ease); }
+.tp-layer.on .tp-scrim { opacity: 1; }
+.tp { position: absolute; left: 16px; right: 16px; bottom: calc(16px + var(--safe-b)); padding: 20px; border-radius: 24px; background: var(--sheet); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); display: flex; flex-direction: column; gap: 10px; box-shadow: 0 16px 40px rgba(0,0,0,.22); opacity: 0; transform: translateY(16px); transition: opacity 200ms var(--ease), transform 260ms var(--ease); }
+.tp-layer.on .tp { opacity: 1; transform: none; }
+.tp-lab { margin-top: 4px; }
+.tp-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.tp-grid button { height: 44px; border-radius: 12px; background: var(--chip); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.tp-grid button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.cell > * { flex: none; }
