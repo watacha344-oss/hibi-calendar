@@ -10,7 +10,7 @@ export function defaults() {
     version: 1,
     settings: {
       theme: 'light', lang: 'ja', weekStart: 1, glass: 72, notify: false,
-      account: '', examDays: 7, dailyStudyMax: 240, onboarded: false, hasBg: false, fullscreen: false,
+      account: '', examDays: 7, dailyStudyMax: 240, onboarded: false, hasBg: false, fullscreen: false, rhythmWeekend: null,
       rhythm: { wake: '06:40', breakfast: '07:00', lunch: '12:30', dinner: '19:30', sleep: '23:30' },
     },
     events: [], todos: [], exams: [], studyPlan: [],
@@ -70,34 +70,58 @@ export async function loadBg() {
   } catch (e) { return null; }
 }
 
+// ---------- バックアップ（すべてのデータを1つのファイルに） ----------
+export function backup(state) {
+  return JSON.stringify({ app: 'hibi', version: 1, savedAt: new Date().toISOString(), data: state }, null, 1);
+}
+export function restore(text) {
+  const j = JSON.parse(text);
+  if (!j || j.app !== 'hibi' || !j.data || !Array.isArray(j.data.events)) throw new Error('not a hibi backup');
+  const base = defaults();
+  const d = j.data;
+  return { ...base, ...d, settings: { ...base.settings, ...d.settings, rhythm: { ...base.settings.rhythm, ...(d.settings || {}).rhythm } }, ai: { ...base.ai, ...d.ai } };
+}
+
 // ---------- 使い方を見るためのサンプル ----------
+const NAMES = {
+  ja: { school: '学校', club: '部活', cram: '塾', gym: '体育館', station: '駅前校舎', dentist: '歯医者', go: '囲碁教室', party: 'クリスマス会', finals: '期末試験',
+    laundry: '洗濯機を回す', dryer: '乾燥機の中身を出す', parcel: '荷物を送る', pack: '梱包する', label: '送り状を書く', cards: '年賀状を書く', address: '住所を確認する', write: '書く', post: 'ポストに出す',
+    ielts: 'IELTSの単語', workbook: 'ワーク 第1〜3章', ch1: '第1章', ch2: '第2章', ch3: '第3章', formulas: '公式まとめ', past: '過去問', q1: '大問1', q2: '大問2', q3: '大問3', words: '単語50語', r1: '1回目', r2: '2回目',
+    phys: '物理', math: '数学', eng: '英語' },
+  en: { school: 'School', club: 'Club', cram: 'Cram school', gym: 'Gym', station: 'Station campus', dentist: 'Dentist', go: 'Go class', party: 'Christmas party', finals: 'Finals',
+    laundry: 'Do the laundry', dryer: 'Empty the dryer', parcel: 'Send the parcel', pack: 'Pack it', label: 'Fill in the label', cards: 'Write New Year cards', address: 'Check addresses', write: 'Write', post: 'Post them',
+    ielts: 'IELTS vocabulary', workbook: 'Workbook ch. 1–3', ch1: 'Ch. 1', ch2: 'Ch. 2', ch3: 'Ch. 3', formulas: 'Formula sheet', past: 'Past paper', q1: 'Q1', q2: 'Q2', q3: 'Q3', words: '50 words', r1: 'Round 1', r2: 'Round 2',
+    phys: 'Physics', math: 'Math', eng: 'English' },
+};
 export function sample(state) {
+  const N = NAMES[state.settings.lang === 'en' ? 'en' : 'ja'];
   const t = today();
   const d = (n) => addDays(t, n);
   const ev = (title, date, start, end, extra = {}) => ({ id: uid(), title, date, start, end, allDay: false, place: '', repeat: 'none', notify: -1, kind: 'plan', ...extra });
   state.events.push(
-    ev('学校', d(0), '08:30', '15:30', { repeat: 'weekdays', notify: 0 }),
-    ev('部活', d(0), '16:00', '18:00', { place: '体育館', repeat: 'weekly' }),
-    ev('塾', d(0), '19:00', '21:00', { place: '駅前校舎', repeat: 'weekly' }),
-    ev('歯医者', d(-1), '17:00', '17:40'),
-    ev('囲碁教室', d(4), '10:00', '12:00'),
-    ev('クリスマス会', d(10), '13:00', '16:00'),
+    ev(N.school, d(0), '08:30', '15:30', { repeat: 'weekdays' }),
+    ev(N.club, d(0), '16:00', '18:00', { place: N.gym, repeat: 'weekly' }),
+    ev(N.cram, d(0), '19:00', '21:00', { place: N.station, repeat: 'weekly' }),
+    ev(N.dentist, d(-1), '17:00', '17:40'),
+    ev(N.go, d(4), '10:00', '12:00'),
+    ev(N.party, d(10), '13:00', '16:00'),
+    ev(N.finals, d(2), '00:00', '23:59', { allDay: true, endDate: d(3) }),
   );
   const sub = (title, done = false) => ({ id: uid(), title, done });
   state.todos.push(
-    { id: uid(), title: '洗濯機を回す', area: 'plan', due: d(0), done: false, estimateMin: 20, subs: [sub('乾燥機の中身を出す', true)] },
-    { id: uid(), title: '荷物を送る', area: 'plan', due: d(1), done: false, estimateMin: 20, subs: [sub('梱包する', true), sub('送り状を書く')] },
-    { id: uid(), title: '年賀状を書く', area: 'plan', due: d(10), done: false, estimateMin: 60, subs: [sub('住所を確認する'), sub('書く'), sub('ポストに出す')] },
-    { id: uid(), title: 'IELTSの単語', area: 'plan', due: null, done: false, estimateMin: 10, repeat: true, subs: [] },
-    { id: uid(), title: 'ワーク 第1〜3章', area: 'study', subject: '物理', due: d(3), done: false, estimateMin: 60, subs: [sub('第1章', true), sub('第2章'), sub('第3章')] },
-    { id: uid(), title: '公式まとめ', area: 'study', subject: '物理', due: d(1), done: true, estimateMin: 30, subs: [] },
-    { id: uid(), title: '過去問', area: 'study', subject: '数学', due: d(1), done: false, estimateMin: 30, subs: [sub('大問1', true), sub('大問2'), sub('大問3')] },
-    { id: uid(), title: '単語50語', area: 'study', subject: '英語', due: d(5), done: false, estimateMin: 30, repeat: true, subs: [sub('1回目', true), sub('2回目')] },
+    { id: uid(), title: N.laundry, area: 'plan', due: d(0), done: false, estimateMin: 20, subs: [sub(N.dryer, true)] },
+    { id: uid(), title: N.parcel, area: 'plan', due: d(1), done: false, estimateMin: 20, subs: [sub(N.pack, true), sub(N.label)] },
+    { id: uid(), title: N.cards, area: 'plan', due: d(10), done: false, estimateMin: 60, subs: [sub(N.address), sub(N.write), sub(N.post)] },
+    { id: uid(), title: N.ielts, area: 'plan', due: null, done: false, estimateMin: 10, repeat: true, subs: [] },
+    { id: uid(), title: N.workbook, area: 'study', subject: N.phys, due: d(3), done: false, estimateMin: 60, subs: [sub(N.ch1, true), sub(N.ch2), sub(N.ch3)] },
+    { id: uid(), title: N.formulas, area: 'study', subject: N.phys, due: d(1), done: true, estimateMin: 30, subs: [] },
+    { id: uid(), title: N.past, area: 'study', subject: N.math, due: d(1), done: false, estimateMin: 30, subs: [sub(N.q1, true), sub(N.q2), sub(N.q3)] },
+    { id: uid(), title: N.words, area: 'study', subject: N.eng, due: d(5), done: false, estimateMin: 30, repeat: true, subs: [sub(N.r1, true), sub(N.r2)] },
   );
   state.exams.push(
-    { id: uid(), subject: '数学', date: d(2) },
-    { id: uid(), subject: '物理', date: d(3) },
-    { id: uid(), subject: '英語', date: d(6) },
+    { id: uid(), subject: N.math, date: d(2) },
+    { id: uid(), subject: N.phys, date: d(3) },
+    { id: uid(), subject: N.eng, date: d(6) },
   );
   return state;
 }
