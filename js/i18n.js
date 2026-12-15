@@ -74,7 +74,7 @@ const D = {
   ics_sec: ['カレンダーファイル（ICS）', 'Calendar file (ICS)'], ai_data: ['AIとデータ', 'AI and data'], ai_learn_row: ['AIの学習', 'AI learning'],
   ai_reset_q: ['AIの学習をやり直しますか', 'Reset what the AI has learned?'], redo: ['やり直す', 'Reset'], sample_q: ['サンプルの予定とToDoを入れますか', 'Add sample events and to-dos?'],
   start_min: ['開始時刻', 'Start time'],
-  tp_title: ['時刻', 'Time'], tp_hour: ['時（24時間）', 'Hour (24h)'], tp_min: ['分', 'Minute'], tp_ok: ['決める', 'Set'],
+  tp_title: ['時刻', 'Time'], tp_hour: ['時', 'Hour'], tp_min: ['分', 'Minute'], tp_ok: ['決める', 'Set'],
   end_date: ['終了日', 'End date'], legend_span: ['連日の予定', 'Multi-day'], next_day: ['翌', 'next day '],
   scope: ['変更する範囲', 'Apply to'], scope_one: ['この日だけ', 'This day only'], scope_all: ['すべての日', 'Every day'],
   del_q: ['「{t}」を削除しますか', 'Delete “{t}”?'], del_rep_note: ['くり返しの予定は、すべての日から消えます。', 'This removes it from every day it repeats.'],

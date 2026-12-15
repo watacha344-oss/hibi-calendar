@@ -420,8 +420,13 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .tp-layer.on .tp-scrim { opacity: 1; }
 .tp { position: absolute; left: 16px; right: 16px; bottom: calc(16px + var(--safe-b)); padding: 20px; border-radius: 24px; background: var(--sheet); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); display: flex; flex-direction: column; gap: 10px; box-shadow: 0 16px 40px rgba(0,0,0,.22); opacity: 0; transform: translateY(16px); transition: opacity 200ms var(--ease), transform 260ms var(--ease); }
 .tp-layer.on .tp { opacity: 1; transform: none; }
-.tp-lab { margin-top: 4px; }
-.tp-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.tp-grid button { height: 44px; border-radius: 12px; background: var(--chip); font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
-.tp-grid button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
-.cell > * { flex: none; }
+.wheels { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; height: 220px; margin: 4px 0 8px; }
+.wheels .band { position: absolute; left: 0; right: 0; top: 88px; height: 44px; border-radius: 14px; background: var(--chip); pointer-events: none; }
+.wheels .colon { position: relative; font-size: 28px; font-weight: 700; padding-bottom: 4px; }
+.wheel { position: relative; width: 96px; height: 220px; overflow-y: scroll; scrollbar-width: none; overscroll-behavior: contain; scroll-snap-type: y mandatory; -webkit-mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); mask-image: linear-gradient(transparent, #000 32%, #000 68%, transparent); border-radius: 14px; }
+.wheel::-webkit-scrollbar { display: none; }
+.wheel:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.wl { padding: 88px 0; }
+.wi { height: 44px; display: grid; place-items: center; scroll-snap-align: center; font-size: 22px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; cursor: pointer; transition: color 120ms var(--ease); }
+.wi.on { color: var(--text); font-size: 28px; font-weight: 700; }
+[hidden] { display: none !important; }

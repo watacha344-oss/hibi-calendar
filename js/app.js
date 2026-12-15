@@ -502,39 +502,69 @@ function upgradeTimes(root) {
     b.addEventListener('click', () => openTimePicker(b, lab));
   });
 }
+// 時と分の2本のホイール。指で回して、真ん中の帯に来た数字が選ばれる
+const WH = 44; // 1行の高さ
 function openTimePicker(btn, label) {
   const inp = btn._inp;
   const tp = $('#tp');
-  let [h, m] = (inp.value || '10:00').split(':').map(Number);
-  const step = btn.dataset.step >= 5 ? 5 : +btn.dataset.step || 5;
+  const [h0, m0] = (inp.value || '10:00').split(':').map(Number);
+  const step = +btn.dataset.step >= 5 ? 5 : Math.max(1, +btn.dataset.step || 5);
+  const hours = Array.from({ length: 24 }, (_, i) => i);
   const mins = Array.from({ length: 60 / step }, (_, i) => i * step);
-  const draw = () => {
-    tp.querySelector('.tp-val').textContent = `${T.pad(h)}:${T.pad(m)}`;
-    tp.querySelectorAll('[data-h]').forEach((x) => x.setAttribute('aria-pressed', String(+x.dataset.h === h)));
-    tp.querySelectorAll('[data-m]').forEach((x) => x.setAttribute('aria-pressed', String(+x.dataset.m === m)));
-  };
-  tp.innerHTML = `<div class="tp-scrim" data-tp="no"></div><div class="tp" role="dialog" aria-modal="true" aria-label="${esc(label || t('tp_title'))}" tabindex="-1">
-    <div class="between"><span class="fs13 sub">${esc(label || t('tp_title'))}</span><span class="tp-val fs22 w7 dot"></span></div>
-    <div class="tp-lab fs13 sub">${t('tp_hour')}</div>
-    <div class="tp-grid">${Array.from({ length: 24 }, (_, i) => `<button type="button" data-h="${i}">${i}</button>`).join('')}</div>
-    <div class="tp-lab fs13 sub">${t('tp_min')}</div>
-    <div class="tp-grid">${mins.map((v) => `<button type="button" data-m="${v}">${T.pad(v)}</button>`).join('')}</div>
+  if (!mins.includes(m0)) { mins.push(m0); mins.sort((x, y) => x - y); }
+  const wheel = (key, list, cur, name) => `<div class="wheel" role="spinbutton" tabindex="0" aria-label="${name}" data-w="${key}" aria-valuenow="${cur}" aria-valuetext="${T.pad(cur)}">
+      <div class="wl">${list.map((v) => `<div class="wi" data-v="${v}">${T.pad(v)}</div>`).join('')}</div></div>`;
+  tp.innerHTML = `<div class="tp-scrim" data-tp="no"></div><div class="tp" role="dialog" aria-modal="true" aria-label="${esc(label || t('tp_title'))}">
+    <div class="fs15 w7">${esc(label || t('tp_title'))}</div>
+    <div class="wheels"><span class="band" aria-hidden="true"></span>${wheel('h', hours, h0, t('tp_hour'))}<span class="colon" aria-hidden="true">:</span>${wheel('m', mins, m0, t('tp_min'))}</div>
     <div class="btn-row"><button type="button" class="btn soft" data-tp="no">${t('cancel')}</button><button type="button" class="btn primary" data-tp="ok">${t('tp_ok')}</button></div></div>`;
-  draw();
+  const ws = [...tp.querySelectorAll('.wheel')];
+  const lists = { h: hours, m: mins };
+  const val = { h: h0, m: m0 };
+  const mark = (w) => {
+    const k = w.dataset.w;
+    w.querySelectorAll('.wi').forEach((it) => it.classList.toggle('on', +it.dataset.v === val[k]));
+    w.setAttribute('aria-valuenow', val[k]); w.setAttribute('aria-valuetext', T.pad(val[k]));
+  };
+  const go = (w, i, smooth) => {
+    const list = lists[w.dataset.w];
+    i = Math.max(0, Math.min(list.length - 1, i));
+    val[w.dataset.w] = list[i];
+    w.scrollTo({ top: i * WH, behavior: smooth ? 'smooth' : 'auto' });
+    mark(w);
+  };
   tp.classList.add('on');
-  setTimeout(() => tp.querySelector('[aria-pressed=true]')?.focus({ preventScroll: true }), 40);
+  ws.forEach((w) => {
+    go(w, lists[w.dataset.w].indexOf(val[w.dataset.w]), false);
+    let tmr;
+    w.addEventListener('scroll', () => {
+      const i = Math.round(w.scrollTop / WH);
+      const list = lists[w.dataset.w];
+      const v = list[Math.max(0, Math.min(list.length - 1, i))];
+      if (v !== val[w.dataset.w]) { val[w.dataset.w] = v; mark(w); }
+      clearTimeout(tmr);
+      tmr = setTimeout(() => go(w, Math.round(w.scrollTop / WH), true), 120);
+    }, { passive: true });
+    w.addEventListener('keydown', (e) => {
+      const i = lists[w.dataset.w].indexOf(val[w.dataset.w]);
+      const d = { ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5 }[e.key];
+      if (d) { e.preventDefault(); go(w, i + d, true); }
+      if (e.key === 'Enter') { e.preventDefault(); tp.querySelector('[data-tp=ok]').click(); }
+    });
+  });
+  setTimeout(() => ws[0].focus({ preventScroll: true }), 40);
   tp.onclick = (e) => {
-    const x = e.target.closest('button, .tp-scrim');
+    const it = e.target.closest('.wi');
+    if (it) { const w = it.closest('.wheel'); go(w, lists[w.dataset.w].indexOf(+it.dataset.v), true); return; }
+    const x = e.target.closest('[data-tp]');
     if (!x) return;
-    if (x.dataset.h != null) { h = +x.dataset.h; draw(); return; }
-    if (x.dataset.m != null) { m = +x.dataset.m; draw(); return; }
     if (x.dataset.tp === 'ok') {
-      inp.value = `${T.pad(h)}:${T.pad(m)}`;
+      inp.value = `${T.pad(val.h)}:${T.pad(val.m)}`;
       btn.textContent = inp.value;
       inp.dispatchEvent(new Event('input', { bubbles: true }));
       inp.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    if (x.dataset.tp) closeTimePicker(btn);
+    closeTimePicker(btn);
   };
 }
 function closeTimePicker(btn) {
@@ -1387,7 +1417,7 @@ document.addEventListener('keydown', (ev) => {
   if (tp.classList.contains('on')) {
     if (ev.key === 'Escape') { closeTimePicker(); return; }
     if (ev.key === 'Tab') {
-      const items = [...tp.querySelectorAll('button')];
+      const items = [...tp.querySelectorAll('.wheel, button')];
       const i = items.indexOf(document.activeElement);
       if (ev.shiftKey && i <= 0) { ev.preventDefault(); items[items.length - 1].focus(); }
       else if (!ev.shiftKey && (i === items.length - 1 || i < 0)) { ev.preventDefault(); items[0].focus(); }
