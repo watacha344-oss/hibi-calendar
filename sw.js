@@ -29,7 +29,13 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (url.origin !== location.origin) return;
-  // 本体はネットを先に見て、つながらなければ保存したものを使う
+  // 版番号のある公開版は、保存したものをすぐ返す（電波が弱くても待たせない）。
+  // 新しい版は sw.js の更新でまとめて入れかわり、次に開いたときに出る。
+  if (VERSION !== 'hibi-dev') {
+    e.respondWith(caches.open(VERSION).then((c) => c.match(e.request, { ignoreSearch: true })).then((r) => r || fetch(e.request)));
+    return;
+  }
+  // 版番号のない配信（GitHub Pages など）は、ネットを先に見て、つながらなければ保存したものを使う
   e.respondWith(fetch(e.request).then((res) => {
     const copy = res.clone();
     if (res.ok) caches.open(VERSION).then((c) => c.put(e.request, copy));

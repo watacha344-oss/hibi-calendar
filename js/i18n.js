@@ -12,6 +12,8 @@ const D = {
   place: ['場所', 'Place'], repeat: ['くり返し', 'Repeat'], notify_before: ['通知', 'Alert'],
   r_none: ['しない', 'Never'], r_daily: ['毎日', 'Daily'], r_weekdays: ['平日', 'Weekdays'], r_weekly: ['毎週', 'Weekly'], r_monthly: ['毎月', 'Monthly'],
   n_off: ['なし', 'None'], n_0: ['開始時', 'At start'], n_10: ['10分前', '10 min before'], n_30: ['30分前', '30 min before'], n_60: ['1時間前', '1 hour before'],
+  draft_closed: ['入力を閉じました', 'Closed before saving'], draft_resume: ['続きを書く', 'Resume'],
+  todo_done: ['完了にしました', 'Marked as done'], required_date: ['日付を選んでください', 'Choose a date'],
   save: ['保存する', 'Save'], cancel: ['やめる', 'Cancel'], delete: ['削除する', 'Delete'], delete_this: ['この日だけ削除', 'Delete this day'], delete_all: ['くり返しをすべて削除', 'Delete all'],
   study: ['勉強', 'Study'], exam_until: ['{s}の試験まで', 'Until {s} exam'], days: ['日', 'days'], no_exam: ['試験はまだありません', 'No exams yet'],
   done_ratio: ['範囲の{p}%が終わりました', '{p}% of the range done'], week_study: ['今週の勉強', 'Study this week'], hours: ['時間', 'h'], planned: ['予定 {d}', '{d} planned'],

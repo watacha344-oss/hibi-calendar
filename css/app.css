@@ -443,3 +443,22 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .tl .blk { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .tl .blk.rest { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .tl .blk.done { background: var(--chip); color: var(--muted); box-shadow: none; }
+
+/* ===== 使い心地の調整 ===== */
+/* ボタンの文字は中央にそろえる */
+.btn, .btn-pill, .seg button, .mseg button { text-align: center; }
+/* 右下の＋が、いちばん下の行に重ならないように */
+.view:not(.fill):has(+ .fab) { padding-bottom: calc(172px + var(--safe-b)); }
+/* 「元に戻す」が出ているあいだも＋を押せるように、右をあける */
+.toast.act { right: 88px; }
+/* キーボードが出ても背景とカレンダーは縮めない（--full は js/app.js で入れる） */
+#screen { position: absolute; top: 0; left: 0; right: 0; height: var(--full, 100%); }
+.bg { bottom: auto; height: calc(var(--full, 100%) + 24px); }
+/* 長い入力でも、保存のボタンはいつも見える所に置く */
+.sheet { scroll-padding-bottom: 88px; overscroll-behavior: contain; }
+.sheet > .btn-row:has(.primary) { position: sticky; bottom: calc(-32px - var(--safe-b)); z-index: 3; margin: -8px -20px; padding: 8px 20px calc(12px + var(--safe-b)); background: #FAFAF9; }
+[data-theme="dark"] .sheet > .btn-row:has(.primary) { background: #18181A; }
+/* 上のつまみと見出しは、下に引いて閉じられる */
+.sheet > .grab, .sheet > h2 { touch-action: none; }
+.grab { position: relative; }
+.grab::before { content: ''; position: absolute; inset: -12px -160px; }

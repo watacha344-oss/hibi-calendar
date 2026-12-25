@@ -108,7 +108,7 @@ function viewMonth() {
     html: header(t('tab_sched'), seg('sched', [['month', t('month')], ['day', t('day')]], 'month')) +
       `<div class="datehead"><div class="f1 nowrap"><span class="fs40 dot">${+ui.month.slice(5, 7)}</span><span class="fs15 w5">${getLang() === 'en' ? monName(+ui.month.slice(5, 7) - 1) : '月'}</span><span class="fs13 muted">${ui.month.slice(0, 4)}</span></div>
        ${todayBtn('m-today', isNow)}${navs('m-prev', 'm-next', t('prev_month'), t('next_month'))}</div>
-       <div class="glass month grow" data-swipe="month"><div class="wdays">${wd.map((x) => `<span>${x}</span>`).join('')}</div>
+       <div class="glass month grow"><div class="wdays">${wd.map((x) => `<span>${x}</span>`).join('')}</div>
        <div class="mgrid" style="grid-template-rows:repeat(${rows},minmax(0,1fr))">${grid}</div>
        <div class="legend"><span><i></i>${t('legend_plan')}</span><span><i class="span"></i>${t('legend_span')}</span><span><i class="x"></i>${t('legend_exam')}</span></div></div>`,
     after: fab('ev-new', t('add_event')),
@@ -167,7 +167,7 @@ function viewDay() {
       `<div class="wstrip glass">${strip}</div>
        <div class="glass tlcard"><div class="hscroll" data-k="daytl" data-scroll="${Math.round(scrollTo)}"><div class="tl" style="width:${(H1 - H0) * HW}px;height:128px">${ticks}${tl}${nowHtml}</div></div></div>
        <div class="label"><span>${t('day_events')}</span><span>${t('n_items', { n: all.length })}</span></div>
-       <div class="glass pad-x list" data-swipe="day">${list}</div>`,
+       <div class="glass pad-x list">${list}</div>`,
     after: fab('ev-new', t('add_event')),
   };
 }
@@ -218,7 +218,7 @@ function viewStudyWeek() {
         <div><div class="fs22 w7">${fmtDur(wkDone)}</div><div class="hint mt8">${t('planned', { d: fmtDur(wkAll) })}</div></div></div></div>
        ${examRow}
        <div class="between"><div class="fs17 w7">${mdShort(days[0])}〜${mdShort(days[6])}</div>${navs('w-prev', 'w-next', t('prev_week'), t('next_week'))}</div>
-       <div class="glass flowcard" style="margin-top:-8px" data-swipe="week"><div class="hscroll" style="flex:1" data-k="flow" data-scroll="${Math.max(0, (days.indexOf(today) - 0.3) * 148)}"><div class="flow">${cols}</div></div></div>`,
+       <div class="glass flowcard" style="margin-top:-8px"><div class="hscroll" style="flex:1" data-k="flow" data-scroll="${Math.max(0, (days.indexOf(today) - 0.3) * 148)}"><div class="flow">${cols}</div></div></div>`,
     after: fab('exam-new', t('add_exam')),
   };
 }
@@ -236,7 +236,7 @@ function viewStudyDay() {
   const extra = `<span class="fs12 muted">${test ? t('test_mode') : t('normal_mode')}</span>`;
   const head = header(t('tab_study'), seg('study', [['week', t('week')], ['day', t('day')]], 'day')) + dateHead(d, extra, 'sd-prev', 'sd-next', 'sd-today');
   if (!blocks.length) {
-    return { html: head + `<div class="glass pad" data-swipe="sday"><div class="empty">${t('no_plan')}<button class="btn primary" data-act="go-ai">${t('make_plan')}</button></div></div>`, after: fab('exam-new', t('add_exam')) };
+    return { html: head + `<div class="glass pad"><div class="empty">${t('no_plan')}<button class="btn primary" data-act="go-ai">${t('make_plan')}</button></div></div>`, after: fab('exam-new', t('add_exam')) };
   }
   const now = d === TODAY() ? T.nowMin() : -1;
   const studies = blocks.filter((b) => b.kind === 'study');
@@ -504,6 +504,7 @@ function upgradeTimes(root) {
 }
 // 時と分の2本のホイール。指で回して、真ん中の帯に来た数字が選ばれる
 const WH = 44; // 1行の高さ
+let tpBtn = null;
 function openTimePicker(btn, label) {
   const inp = btn._inp;
   const tp = $('#tp');
@@ -533,6 +534,8 @@ function openTimePicker(btn, label) {
     w.scrollTo({ top: i * WH, behavior: smooth ? 'smooth' : 'auto' });
     mark(w);
   };
+  tpBtn = btn;
+  pushOverlay();
   tp.classList.add('on');
   ws.forEach((w) => {
     go(w, lists[w.dataset.w].indexOf(val[w.dataset.w]), false);
@@ -564,14 +567,16 @@ function openTimePicker(btn, label) {
       inp.dispatchEvent(new Event('input', { bubbles: true }));
       inp.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    closeTimePicker(btn);
+    closeTimePicker();
   };
 }
-function closeTimePicker(btn) {
+function closeTimePicker() {
   const tp = $('#tp');
+  if (!tp.classList.contains('on')) return;
+  popOverlay();
   tp.classList.remove('on');
   setTimeout(() => { if (!tp.classList.contains('on')) tp.innerHTML = ''; }, 260);
-  if (btn) btn.focus({ preventScroll: true });
+  if (tpBtn) tpBtn.focus({ preventScroll: true });
 }
 
 function buildTabbar() {
@@ -657,11 +662,23 @@ function toast(msg, action) {
 }
 
 // ---------- シートとメニュー（フォーカスの移動・閉じ込め・戻し） ----------
-let lastFocus = null;
-function showLayer(html, focusSel) {
+// 端末の「戻る」では、アプリを終わらせずに開いている画面だけを閉じる（開くときに履歴を1つ積む）
+let skipPop = 0, popping = false;
+const pushOverlay = () => history.pushState({ hibi: 1 }, '');
+const popOverlay = () => { if (!popping) { skipPop++; history.back(); } };
+window.addEventListener('popstate', () => {
+  if (skipPop) { skipPop--; return; }
+  popping = true;
+  if ($('#tp').classList.contains('on')) closeTimePicker(); else if (layerOpen) dismissLayer();
+  popping = false;
+});
+
+let lastFocus = null, layerOpen = false;
+// content は HTML の文字列か、閉じたときに取っておいた要素の配列
+function showLayer(content, focusSel) {
   const layer = $('#layer');
-  if (!layer.classList.contains('on')) lastFocus = document.activeElement;
-  layer.innerHTML = html;
+  if (!layerOpen) { lastFocus = document.activeElement; layerOpen = true; pushOverlay(); }
+  if (typeof content === 'string') layer.innerHTML = content; else layer.replaceChildren(...content);
   upgradeTimes(layer);
   placeSegs(layer);
   requestAnimationFrame(() => layer.classList.add('on'));
@@ -669,15 +686,25 @@ function showLayer(html, focusSel) {
   setTimeout(() => target && target.focus({ preventScroll: true }), 60);
 }
 function closeLayer() {
+  if (!layerOpen) return;
+  layerOpen = false; popOverlay();
   const layer = $('#layer');
   layer.classList.remove('on');
   setTimeout(() => { if (!layer.classList.contains('on')) layer.innerHTML = ''; }, 340);
   if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
   lastFocus = null;
 }
+// 外側のタップ・戻る・下へのスワイプで閉じたとき、書きかけの入力は「続きを書く」で戻せる
+function dismissLayer() {
+  const nodes = [...$('#layer').childNodes];
+  const dirty = $('#layer form')?.dataset.dirty;
+  closeLayer();
+  if (dirty) toast(t('draft_closed'), { label: t('draft_resume'), run: () => showLayer(nodes) });
+}
 function openSheet(html, onSubmit, focusSel) {
   showLayer(`<div class="scrim" data-act="close-layer"></div><form class="sheet" role="dialog" aria-modal="true" tabindex="-1" novalidate><span class="grab"></span>${html}</form>`, focusSel);
   const form = $('#layer form');
+  for (const n of ['input', 'change']) form.addEventListener(n, () => { form.dataset.dirty = '1'; });
   form.addEventListener('submit', (e) => { e.preventDefault(); if (onSubmit(new FormData(form), form) !== false) closeLayer(); });
   return form;
 }
@@ -693,6 +720,15 @@ function withUndo(msg, fn) {
   ui.draft = null;
   persist(); render();
   toast(msg, { label: t('undo'), run: () => { S = JSON.parse(snap); persist(); render(); } });
+}
+
+// 完了にしたToDoは一覧から消えるので、まちがえて押しても戻せるようにする
+function doneToast(td, prev) {
+  if (!td.done || JSON.parse(prev).done) return;
+  toast(t('todo_done'), { label: t('undo'), run: () => {
+    const cur = S.todos.find((x) => x.id === td.id);
+    if (cur) { Object.assign(cur, JSON.parse(prev)); ui.draft = null; persist(); render(); }
+  } });
 }
 
 // 入力のその場での確かめ。離れたときに表示し、直し始めたら消す
@@ -712,8 +748,9 @@ function validator(form, rules) {
   for (const name of Object.keys(rules)) {
     const inp = form.elements[name];
     if (!inp) continue;
-    inp.addEventListener('blur', () => check(name));
-    inp.addEventListener('input', () => show(name, null));
+    let touched = false; // まだ何も入れていない欄は、離れただけではエラーにしない
+    inp.addEventListener('blur', () => { if (touched) check(name); });
+    inp.addEventListener('input', () => { touched = true; show(name, null); });
   }
   return () => {
     let firstBad = null;
@@ -726,7 +763,9 @@ function validator(form, rules) {
 const opt = (v, l, cur) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${l}</option>`;
 
 function eventSheet(id, date, preset = {}) {
-  const base = { title: '', date: date || (ui.sched === 'day' ? ui.day : ui.selDay || TODAY()), start: '10:00', end: '11:00', allDay: false, endDate: '', place: '', repeat: 'none', notify: -1, ...preset };
+  const day0 = date || (ui.sched === 'day' ? ui.day : ui.selDay || TODAY());
+  const h0 = day0 === TODAY() ? Math.min(22, Math.floor(T.nowMin() / 60) + 1) : 10; // 今日なら、次のちょうどの時刻から
+  const base = { title: '', date: day0, start: hm(h0 * 60), end: hm(h0 * 60 + 60), allDay: false, endDate: '', place: '', repeat: 'none', notify: -1, ...preset };
   const e = id ? S.events.find((x) => x.id === id) : base;
   if (!e) return;
   const rep = (e.repeat || 'none') !== 'none';
@@ -760,9 +799,10 @@ function eventSheet(id, date, preset = {}) {
     } else if (rep) Object.assign(e, data, { date: e.date });
     else Object.assign(e, data);
     persist(); render(); toast(t('saved'));
-  });
+  }, id ? null : '[name=title]');
   const valid = validator(form, {
     title: (f) => (f.title.value.trim() ? '' : t('required')),
+    date: (f) => (f.date.value ? '' : t('required_date')),
     end: (f) => (!f.allDay.checked && f.start.value === f.end.value ? t('time_same') : ''),
     endDate: (f) => (f.allDay.checked && f.endDate.value && f.endDate.value < f.date.value ? t('end_before') : ''),
   });
@@ -818,7 +858,7 @@ function todoSheet(id, area) {
     if (id) Object.assign(td, data); else S.todos.push({ id: uid(), done: false, ...data });
     ui.draft = null;
     persist(); render(); toast(t('saved'));
-  });
+  }, id ? null : '[name=title]');
   const valid = validator(form, { title: (f) => (f.title.value.trim() ? '' : t('required')) });
   form.nodue.addEventListener('change', () => { form.due.disabled = form.nodue.checked; if (!form.nodue.checked && !form.due.value) form.due.value = TODAY(); });
   form.addEventListener('click', (e) => {
@@ -847,7 +887,7 @@ function examSheet() {
     ui.draft = null; ui.aiDate = null;
     persist(); render(); toast(t('saved'));
   });
-  const valid = validator(form, { subject: (f) => (f.subject.value.trim() ? '' : t('required')) });
+  const valid = validator(form, { subject: (f) => (f.subject.value.trim() ? '' : t('required')), date: (f) => (f.date.value ? '' : t('required_date')) });
 }
 
 function rhythmSheet() {
@@ -1053,6 +1093,7 @@ function drawer() {
   const sw = (act, on, label) => `<button type="button" class="switch" role="switch" aria-checked="${!!on}" data-act="${act}" aria-label="${label}"></button>`;
   const sec = (title, body) => `<section class="dsec"><h2>${title}</h2><div class="grp">${body}</div></section>`;
   const rh = st.rhythmWeekend ? `${st.rhythm.wake}〜${st.rhythm.sleep}／${st.rhythmWeekend.wake}〜${st.rhythmWeekend.sleep}` : `${st.rhythm.wake}〜${st.rhythm.sleep}`;
+  const keepY = layerOpen ? ($('.drawer')?.scrollTop || 0) : 0; // 設定を変えて描き直しても、見ていた位置を保つ
   showLayer(`<div class="scrim" data-act="close-layer"></div><nav class="drawer" aria-label="${t('settings')}" tabindex="-1">
     <div class="dhead"><h1>${t('settings')}</h1><button class="icon-btn" style="background:var(--chip)" data-act="close-layer" aria-label="${t('menu_close')}">${I.close}</button></div>
     ${sec(t('display'),
@@ -1077,6 +1118,7 @@ function drawer() {
       nav('sample', t('sample_add')))}
     <div class="grp" style="margin-top:24px"><button type="button" class="danger-row" data-act="erase">${t('reset_all')}</button></div>
     <div class="dfoot">Hibi · ${t('offline_ready')}</div></nav>`);
+  $('.drawer').scrollTop = keepY;
 }
 
 function bgSheet() {
@@ -1146,7 +1188,7 @@ const ACT = {
     if (el.dataset.k === 'sched' && el.dataset.v === 'day') ui.day = ui.selDay || ui.day;
     ui[el.dataset.k] = el.dataset.v; ui.swapFrom = null; render(dir);
   },
-  menu: drawer, 'close-layer': closeLayer,
+  menu: drawer, 'close-layer': (el) => (el.classList.contains('scrim') ? dismissLayer() : closeLayer()),
   'm-today': (el) => { if (el.getAttribute('aria-disabled') === 'true') return; const back = ui.month > TODAY(); ui.month = TODAY().slice(0, 8) + '01'; render(back ? 'l' : 'r'); },
   'd-today': (el) => { if (el.getAttribute('aria-disabled') === 'true') return; const back = ui.day > TODAY(); ui.day = TODAY(); render(back ? 'l' : 'r'); },
   'sd-today': (el) => { if (el.getAttribute('aria-disabled') === 'true') return; const back = ui.sday > TODAY(); ui.sday = TODAY(); render(back ? 'l' : 'r'); },
@@ -1227,7 +1269,7 @@ const ACT = {
   'ai-reset': () => after(() => confirmSheet({ title: t('ai_reset_q'), note: t('ai_learned', { n: S.ai.updates || 0 }), verb: t('redo'), onOk: () => { S.ai = { w: {}, stats: {}, updates: 0 }; persist(); toast(t('saved')); } })),
   sample: () => after(() => confirmSheet({ title: t('sample_q'), verb: t('put_in'), onOk: () => { Store.sample(S); ui.draft = null; persist(); render(); toast(t('saved')); } })),
   erase: () => after(() => confirmSheet({ title: t('erase_q'), note: t('erase_note', { e: S.events.length, t: S.todos.length, x: S.exams.length }), verb: t('erase_verb'),
-    onOk: () => { Store.reset(); Store.saveBg(null); location.reload(); } })),
+    onOk: () => { Store.reset(); Store.saveBg(null); setTimeout(() => location.reload(), 400); } })),
 };
 
 function markBlock(id, done) {
@@ -1262,15 +1304,17 @@ document.addEventListener('change', async (ev) => {
   if (!k) return;
   if (k === 'todo') {
     const td = S.todos.find((x) => x.id === el.dataset.id);
+    const prev = JSON.stringify(td);
     td.done = el.checked;
     if (el.checked) (td.subs || []).forEach((s) => { s.done = true; });
-    ui.draft = null; persist(); render();
+    ui.draft = null; persist(); render(); doneToast(td, prev);
   } else if (k === 'sub') {
     const td = S.todos.find((x) => x.id === el.dataset.id);
     const s = td.subs.find((x) => x.id === el.dataset.sub);
+    const prev = JSON.stringify(td);
     s.done = el.checked;
     td.done = td.subs.every((x) => x.done);
-    ui.draft = null; persist(); render();
+    ui.draft = null; persist(); render(); doneToast(td, prev);
   } else if (k === 'glass') {
     S.settings.glass = +el.value; $('#glassv').textContent = el.value + '%'; applyLook(); persist();
   } else if (k === 'examDays') {
@@ -1404,10 +1448,10 @@ document.addEventListener('contextmenu', (ev) => { if (ev.target.closest('.mgrid
 let swipe = null;
 document.addEventListener('touchstart', (ev) => {
   if (ev.touches.length !== 1 || $('#layer').classList.contains('on')) return;
-  if (ev.target.closest('.hscroll, .prow, input, select, textarea, .tabbar')) return;
-  const z = ev.target.closest('[data-swipe]');
-  if (!z) return;
-  swipe = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, zone: z.dataset.swipe };
+  if (ev.target.closest('.hscroll, .examrow, .prow, input, select, textarea, .tabbar')) return;
+  const zone = [ui.sched, ui.study === 'week' ? 'week' : 'sday'][ui.tab]; // 画面のどこでもスワイプできる
+  if (!zone || !ev.target.closest('.view')) return;
+  swipe = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, zone };
 }, { passive: true });
 document.addEventListener('touchend', (ev) => {
   if (!swipe) return;
@@ -1419,6 +1463,27 @@ document.addEventListener('touchend', (ev) => {
   const act = map[s.zone] && map[s.zone][dx < 0 ? 0 : 1];
   if (act) STEP[act]();
 }, { passive: true });
+
+// ---------- シートの上のつまみや見出しを下に引いて閉じる ----------
+let pull = null;
+document.addEventListener('pointerdown', (ev) => {
+  if (ev.button > 0 || !ev.target.closest('.sheet > .grab, .sheet > h2')) return;
+  pull = { id: ev.pointerId, y: ev.clientY, dy: 0, el: ev.target.closest('.sheet') };
+});
+document.addEventListener('pointermove', (ev) => {
+  if (!pull || ev.pointerId !== pull.id) return;
+  pull.dy = Math.max(0, ev.clientY - pull.y);
+  pull.el.style.transition = 'none';
+  pull.el.style.transform = `translateY(${pull.dy}px)`;
+});
+const endPull = (ev) => {
+  if (!pull || ev.pointerId !== pull.id) return;
+  const p = pull; pull = null;
+  p.el.style.transition = p.el.style.transform = '';
+  if (ev.type === 'pointerup' && p.dy > 90) dismissLayer();
+};
+document.addEventListener('pointerup', endPull);
+document.addEventListener('pointercancel', endPull);
 
 document.addEventListener('submit', (ev) => {
   if (ev.target.id !== 'onb') return;
@@ -1445,7 +1510,7 @@ document.addEventListener('keydown', (ev) => {
   }
   const layer = $('#layer');
   if (!layer.classList.contains('on')) return;
-  if (ev.key === 'Escape') { closeLayer(); return; }
+  if (ev.key === 'Escape') { dismissLayer(); return; }
   if (ev.key !== 'Tab') return;
   const items = [...layer.querySelectorAll('button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.offsetParent !== null && el.type !== 'hidden');
   if (!items.length) return;
@@ -1453,7 +1518,16 @@ document.addEventListener('keydown', (ev) => {
   if (ev.shiftKey && (document.activeElement === first || !layer.contains(document.activeElement))) { ev.preventDefault(); last.focus(); }
   else if (!ev.shiftKey && (document.activeElement === last || !layer.contains(document.activeElement))) { ev.preventDefault(); first.focus(); }
 });
-window.addEventListener('resize', () => { updateTabbar(false); placeSegs(document); });
+// キーボードが出て画面が縮んでも、背景とカレンダーの大きさは変えない（入力シートだけがキーボードの上に収まる）
+let fullW = 0, fullH = 0;
+function keepFull() {
+  const typing = document.activeElement?.matches('input, textarea, select');
+  if (typing && innerWidth === fullW && innerHeight < fullH) return;
+  fullW = innerWidth; fullH = innerHeight;
+  document.documentElement.style.setProperty('--full', fullH + 'px');
+}
+keepFull();
+window.addEventListener('resize', () => { keepFull(); updateTabbar(false); placeSegs(document); });
 
 // ---------- 起動 ----------
 applyLook();
@@ -1462,5 +1536,17 @@ buildTabbar();
 render();
 N.check(S, persist);
 setInterval(() => N.check(S, persist), 60000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { N.check(S, persist); render(); } });
+// 日付が変わってから開き直したら、きのうのままにせず今日を見せる
+let shownToday = TODAY();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  N.check(S, persist);
+  if (!S.settings.onboarded) return; // はじめの設定の書きかけを消さない
+  if (shownToday !== TODAY()) {
+    shownToday = TODAY();
+    ui.day = ui.week = ui.sday = shownToday; ui.month = shownToday.slice(0, 8) + '01';
+    ui.selDay = ui.aiDate = ui.draft = ui.swapFrom = null;
+  }
+  render();
+});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
