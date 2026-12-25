@@ -2,7 +2,7 @@
 const VERSION = 'hibi-dev'; // Vercel のビルドでコミットごとの値に置きかわる（scripts/stamp-sw.mjs）
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/ai.js', 'js/time.js', 'js/store.js', 'js/i18n.js', 'js/ics.js', 'js/notify.js',
+  'js/app.js', 'js/ai.js', 'js/time.js', 'js/store.js', 'js/i18n.js', 'js/ics.js', 'js/notify.js', 'js/splash.js',
   'img/bg.jpg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 

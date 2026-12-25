@@ -43,6 +43,7 @@ js/store.js           端末への保存（localStorage・IndexedDB）
 js/i18n.js            日本語と英語
 js/ics.js             ICSの書き出しと読み込み
 js/notify.js          通知
+js/splash.js          起動アニメーション
 sw.js                 オフライン対応（Service Worker）
 manifest.webmanifest  ホーム画面に追加するための情報
 ```
