@@ -46,6 +46,8 @@ p { font-weight: 400; }
 .ell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .mt4 { margin-top: 4px; } .mt8 { margin-top: 8px; } .mt12 { margin-top: 12px; } .mt16 { margin-top: 16px; }
 
+/* 起動アニメーション。js/splash.js が動くときだけ出す */
+.splash { display: none; position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1000; background: #16171B; }
 .app { position: fixed; inset: 0; max-width: 480px; margin: 0 auto; overflow: hidden; }
 .bg { position: absolute; inset: -12px; background: center 30% / cover no-repeat; filter: blur(3px) grayscale(1); transform: translateZ(0); }
 .tint { position: absolute; inset: 0; background: var(--tint); }
