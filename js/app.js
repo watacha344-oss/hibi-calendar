@@ -488,9 +488,10 @@ function fitEvents(root = $('#screen')) {
   }
 }
 
-// 黒い面は端から端まですべらせず、選んだ場所で進む向きに少しだけ動かして出す
-function nudge(ind, right) {
-  ind.style.setProperty('--dx', right ? '-6px' : '6px');
+// 黒い面は端から端まですべらせず、選んだ場所で進む向きに短くすべらせて出す（前の場所までの4割、最大40px）
+// dist は前の場所からの距離（右へ進むときが正）
+function nudge(ind, dist) {
+  ind.style.setProperty('--dx', Math.max(-40, Math.min(40, -dist * 0.4)) + 'px');
   ind.classList.remove('go'); void ind.offsetWidth; ind.classList.add('go');
 }
 function placeSegs(root) {
@@ -503,7 +504,7 @@ function placeSegs(root) {
     if (idx < 0 || !btns[idx].offsetWidth) return;
     const at = (b) => { ind.style.width = b.offsetWidth + 'px'; ind.style.transform = `translateX(${b.offsetLeft}px)`; };
     if (anim && anim.k === sg.dataset.seg && btns[anim.from]) {
-      nudge(ind, idx > anim.from);
+      nudge(ind, btns[idx].offsetLeft - btns[anim.from].offsetLeft);
     }
     at(btns[idx]);
   });
@@ -618,7 +619,7 @@ function updateTabbar(animate) {
   const slot = (w - 12) / 4;
   ind.style.width = slot + 'px';
   ind.style.transform = `translateX(${ui.tab * slot}px)`;
-  if (animate) nudge(ind, ui.tab > ui.prevTab);
+  if (animate) nudge(ind, (ui.tab - ui.prevTab) * slot);
   tb.querySelectorAll('.tab').forEach((b, i) => b.setAttribute('aria-selected', String(i === ui.tab)));
 }
 
