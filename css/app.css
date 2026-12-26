@@ -108,7 +108,7 @@ p { font-weight: 400; }
 .tabbar { position: absolute; left: 20px; right: 20px; bottom: calc(20px + var(--safe-b)); height: 64px; border-radius: 32px; z-index: 6; }
 .tabbar .ind { position: absolute; top: 6px; bottom: 6px; left: 6px; }
 .tabbar .ind i { position: absolute; inset: 0; border-radius: 26px; background: var(--accent); }
-.tabbar .ind.go i { animation: nudge 180ms var(--ease); }
+.tabbar .ind.go i { animation: nudge 300ms var(--ease); }
 @keyframes nudge { from { transform: translateX(var(--dx, 0)); opacity: .3; } to { transform: none; opacity: 1; } }
 .tabbar .tabs { position: absolute; inset: 6px; display: flex; }
 .tab { flex: 1; display: grid; place-items: center; border-radius: 26px; color: var(--sub); transition: color 200ms var(--ease); }
@@ -129,8 +129,14 @@ p { font-weight: 400; }
 .tab[aria-selected="true"] .bar1 { transform: translateY(2.5px); }
 .tab[aria-selected="true"] .bar2 { transform: translateY(-2.5px); }
 .tab svg { transform-origin: 50% 50%; }
-.tab.pop svg { animation: tabPop 200ms var(--ease); }
-@keyframes tabPop { from { transform: scale(.94); } to { transform: none; } }
+/* 選んだアイコンは、それぞれ小さく1回だけ動く */
+.tab.pop svg { animation: 360ms var(--ease); }
+.tab.pop.t0 svg { animation-name: calPop; } .tab.pop.t1 svg { animation-name: bookPop; } .tab.pop.t2 svg { animation-name: todoPop; }
+.tab.pop.t3 svg { animation-name: bulbSwing; transform-origin: 50% 10%; }
+@keyframes calPop { 35% { transform: rotate(-6deg) scale(1.05); } }
+@keyframes bookPop { 35% { transform: scale(.9, 1.03); } }
+@keyframes todoPop { 35% { transform: translateY(-2px) scale(1.04); } }
+@keyframes bulbSwing { 30% { transform: rotate(-7deg); } 65% { transform: rotate(4deg); } }
 
 /* 月 */
 .month { display: flex; flex-direction: column; padding: 12px 8px 4px; }
@@ -333,10 +339,10 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .trow-in input { height: 44px; padding: 0 12px; border: none; border-radius: var(--r-ctl); background: var(--chip); font-size: 15px; font-weight: 700; }
 
 /* 切り替えの動き：ヘッダーは固定し、ほかを進む向きに合わせて左右から小さくすべり込ませる */
-.view.slide-r > :not(.hdr):not(.seg) { animation: inR 200ms var(--ease); }
-.view.slide-l > :not(.hdr):not(.seg) { animation: inL 200ms var(--ease); }
-@keyframes inR { from { transform: translateX(8px); } to { transform: none; } }
-@keyframes inL { from { transform: translateX(-8px); } to { transform: none; } }
+.view.slide-r > :not(.hdr):not(.seg) { animation: inR 240ms var(--ease); }
+.view.slide-l > :not(.hdr):not(.seg) { animation: inL 240ms var(--ease); }
+@keyframes inR { from { transform: translateX(14px); } to { transform: none; } }
+@keyframes inL { from { transform: translateX(-14px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; animation: none !important; } }
 
 /* 折り返しの修正：ラベルが1文字ずつ縦に並ばないようにする */
@@ -379,7 +385,7 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .seg .sind { position: absolute; top: 4px; bottom: 4px; left: 0; pointer-events: none; }
 .seg .sind i { position: absolute; inset: 0; border-radius: 14px; background: var(--accent); }
 .seg.full .sind i { border-radius: 16px; }
-.seg .sind.go i { animation: nudge 180ms var(--ease); }
+.seg .sind.go i { animation: nudge 300ms var(--ease); }
 .seg.has-ind button { z-index: 1; }
 
 /* 英語の月の見出しが折り返さないように */
