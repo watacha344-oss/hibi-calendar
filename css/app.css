@@ -462,3 +462,37 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .sheet > .grab, .sheet > h2 { touch-action: none; }
 .grab { position: relative; }
 .grab::before { content: ''; position: absolute; inset: -12px -160px; }
+
+/* ===== ボタンの大きさは3段階：小40・標準48・追加56（小も押せる範囲は44以上） ===== */
+.icon-btn, .round { width: 40px; height: 40px; position: relative; }
+.btn-pill, .btn.sm, .toast button { height: 40px; }
+.btn, .danger-row { height: 48px; min-height: 0; }
+.btn.sm { height: 40px; }
+.seg, .mseg { height: 40px; padding: 4px; gap: 4px; border-radius: 20px; flex: none; }
+.seg button, .seg.full button, .mseg button { height: 32px; border-radius: 16px; padding: 0 14px; font-size: 14px; }
+.seg .sind i { border-radius: 16px; }
+.sheet .seg.full button { font-size: 13px; padding: 0 4px; }
+.mseg button { font-size: 13px; }
+.sel-sm { height: 40px; }
+.hdr { min-height: 40px; }
+.icon-btn::before { content: ''; position: absolute; inset: -2px; }
+.seg button::before, .seg.full button::before, .mseg button::before { inset: -6px -2px; }
+.datehead { min-height: 40px; }
+
+/* ===== 長い予定の名前を枠に収める（大きさは js/app.js の fitEvents で決める） ===== */
+.mgrid .chip:not(.more) { padding: 0 3px; text-overflow: ellipsis; }
+.mgrid .chip.two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 10px; white-space: normal; overflow-wrap: anywhere; line-break: loose; }
+.mgrid .roomy .chip.two { height: 26px; line-height: 13px; }
+.cell > .chip { flex: none; }
+.nmore { position: absolute; top: 4px; right: 4px; line-height: 24px; font-size: 12px; color: var(--muted); }
+.tl .blk { overflow: clip; }
+.tl .blk .stick { overflow-wrap: anywhere; }
+.tl .blk.tight { padding: 4px 0; } .tl .blk.tight .stick { padding: 0 5px; }
+.tl .blk.tight small { margin-top: 0; }
+.tl .blk b { line-height: 1.3; }
+.tl .blk.notime small { display: none; }
+.tl .blk.cut b { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+/* この日の予定の一覧では、名前を切らずに折り返す */
+.lrow { padding: 8px 0; }
+.lrow .tt { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.lrow .pl { max-width: 35%; }

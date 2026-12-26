@@ -166,10 +166,6 @@ export function upcomingExams(state, date = todayStr()) {
 export function nextExam(state, date = todayStr()) {
   return upcomingExams(state, date)[0] || null;
 }
-export function isTestWeek(state, date = todayStr()) {
-  const x = nextExam(state, date);
-  return !!x && dayDiff(date, x.date) <= (state.settings.examDays ?? 7) && dayDiff(date, x.date) >= 0;
-}
 // 勉強のToDoの締切。期限と、その科目の試験の前日の早いほう
 export function deadlineOf(state, todo, from = todayStr()) {
   let d = todo.due || null;
@@ -204,7 +200,7 @@ function priority(u, date) {
   return 3 / (1 + Math.max(0, days)) + (days < 0 ? 3 : 0);
 }
 
-// ---------- 試験1週間前の1日の計画 ----------
+// ---------- 勉強の1日の計画 ----------
 export function buildStudyDay(state, date, opts = {}) {
   const cap = state.settings.dailyStudyMax ?? 240;
   const free = freeOn(state, date, { ignorePlan: true, ...opts });
@@ -296,7 +292,7 @@ function isFree(state, date, s, e, opts) {
   return freeOn(state, date, { ...opts, today: '0000-00-00', windDown: 0 }).some(([fs, fe]) => s >= fs && e <= fe);
 }
 
-// くり返して覚えるもの（期限なしでもよい）を、起床・食事・就寝の前後に分けて毎日入れる
+// 繰り返すもの（期限なしでもよい）を、起床・食事・就寝の前後に分けて毎日入れる
 export function proposeHabit(state, todo, opts = {}) {
   const date = opts.date || addDays(todayStr(), 1);
   const r = rhythm(state, date);

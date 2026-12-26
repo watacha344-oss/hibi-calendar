@@ -80,7 +80,8 @@ function viewMonth() {
   const today = TODAY();
   const examsBy = {};
   for (const x of S.exams) (examsBy[x.date] ||= []).push(x);
-  const max = rows > 5 ? 2 : 3;
+  const rowH = (fullH - 320) / rows; // 320 はカレンダーのマス以外の高さ
+  const max = Math.max(1, Math.min(3, Math.floor((rowH - 29) / 22))); // 1マスに、つぶれずに入る行の数
   const grid = cells.map((d, idx) => {
     const out = d.slice(0, 7) !== ui.month.slice(0, 7);
     const w = T.weekday(d);
@@ -98,16 +99,19 @@ function viewMonth() {
       } else chips.push(`<span class="chip">${esc(e.title)}</span>`);
     }
     for (const x of examsBy[d] || []) chips.push(`<span class="chip x">${esc(x.subject)}</span>`);
-    const fit = chips.length > max ? max - 1 : max; // 「+n」も1行ぶんとして数える
-    const shown = chips.slice(0, fit).join('') + (chips.length > fit ? `<span class="chip more">+${chips.length - fit}</span>` : '');
-    return `<button class="cell${out ? ' out' : ''}${w === 0 || w === 6 ? ' we' : ''}${d === today ? ' today' : ''}${d === ui.selDay ? ' sel' : ''}" data-act="cell" data-d="${d}" aria-label="${md(d)}"><span class="n">${+d.slice(8)}</span>${shown}</button>`;
+    const over = chips.length > max;
+    const fit = over && max > 1 ? max - 1 : max; // 「+n」も1行ぶんとして数える。1行しか入らないときは日付の横に出す
+    const more = over ? `+${chips.length - fit}` : '';
+    const roomy = chips.length && !over && !chips.some((c) => c.includes('chip span')) && rowH - 29 >= chips.length * 28;
+    const shown = chips.slice(0, fit).join('') + (more && max > 1 ? `<span class="chip more">${more}</span>` : '');
+    return `<button class="cell${out ? ' out' : ''}${w === 0 || w === 6 ? ' we' : ''}${d === today ? ' today' : ''}${d === ui.selDay ? ' sel' : ''}${roomy ? ' roomy' : ''}" data-act="cell" data-d="${d}" aria-label="${md(d)}"><span class="n">${+d.slice(8)}</span>${more && max === 1 ? `<small class="nmore">${more}</small>` : ''}${shown}</button>`;
   }).join('');
   const isNow = ui.month.slice(0, 7) === today.slice(0, 7);
   return {
     fill: true,
     html: header(t('tab_sched'), seg('sched', [['month', t('month')], ['day', t('day')]], 'month')) +
       `<div class="datehead"><div class="f1 nowrap"><span class="fs40 dot">${+ui.month.slice(5, 7)}</span><span class="fs15 w5">${getLang() === 'en' ? monName(+ui.month.slice(5, 7) - 1) : '月'}</span><span class="fs13 muted">${ui.month.slice(0, 4)}</span></div>
-       ${todayBtn('m-today', isNow)}${navs('m-prev', 'm-next', t('prev_month'), t('next_month'))}</div>
+       ${todayBtn('m-today', isNow)}</div>
        <div class="glass month grow"><div class="wdays">${wd.map((x) => `<span>${x}</span>`).join('')}</div>
        <div class="mgrid" style="grid-template-rows:repeat(${rows},minmax(0,1fr))">${grid}</div>
        <div class="legend"><span><i></i>${t('legend_plan')}</span><span><i class="span"></i>${t('legend_span')}</span><span><i class="x"></i>${t('legend_exam')}</span></div></div>`,
@@ -232,9 +236,7 @@ function unitName(s) {
 function viewStudyDay() {
   const d = ui.sday;
   const blocks = S.studyPlan.filter((b) => b.date === d).sort((a, b) => a.start.localeCompare(b.start));
-  const test = AI.isTestWeek(S, d);
-  const extra = `<span class="fs12 muted">${test ? t('test_mode') : t('normal_mode')}</span>`;
-  const head = header(t('tab_study'), seg('study', [['week', t('week')], ['day', t('day')]], 'day')) + dateHead(d, extra, 'sd-prev', 'sd-next', 'sd-today');
+  const head = header(t('tab_study'), seg('study', [['week', t('week')], ['day', t('day')]], 'day')) + dateHead(d, '', 'sd-prev', 'sd-next', 'sd-today');
   if (!blocks.length) {
     return { html: head + `<div class="glass pad"><div class="empty">${t('no_plan')}<button class="btn primary" data-act="go-ai">${t('make_plan')}</button></div></div>`, after: fab('exam-new', t('add_exam')) };
   }
@@ -313,9 +315,7 @@ function viewTodo() {
 // ---------- AI提案：勉強 ----------
 function aiDefaultDate() {
   const today = TODAY();
-  let d = T.nowMin() > 17 * 60 ? T.addDays(today, 1) : today;
-  if (!AI.isTestWeek(S, d)) d = d === today ? T.addDays(today, 1) : today;
-  return d;
+  return T.nowMin() > 17 * 60 ? T.addDays(today, 1) : today;
 }
 function ensureDraft() {
   if (!ui.aiDate) ui.aiDate = aiDefaultDate();
@@ -332,11 +332,8 @@ function slotTitle(s) {
 const statusLine = (check) => (check.ok ? `<span class="status">${I.check}${t('ai_ok')}</span>` : `<span class="status ng">${I.alert}${t('ai_ng')}</span>`);
 function viewAiStudy() {
   const today = TODAY();
-  const x = AI.nextExam(S, today);
-  if (!x || (!AI.isTestWeek(S, today) && !AI.isTestWeek(S, T.addDays(today, 1)))) {
-    return `<div class="glass pad col" style="gap:12px"><div class="fs17 w7">${t('ai_wait', { n: S.settings.examDays ?? 7 })}</div>
-      <div class="fs15 sub">${x ? t('ai_next_exam', { d: md(x.date), s: esc(x.subject) }) : t('ai_add_exam')}</div>
-      <button class="btn primary" style="align-self:flex-start" data-act="exam-new">${t('add_exam')}</button></div>`;
+  if (!S.todos.some((x) => x.area === 'study' && !x.done)) {
+    return `<div class="glass pad"><div class="empty">${t('ai_none_study')}<button class="btn primary" data-act="todo-new-study">${t('add_todo')}</button></div></div>`;
   }
   ensureDraft();
   const dr = ui.draft;
@@ -349,7 +346,7 @@ function viewAiStudy() {
       <span class="tm">${hm(s.start)}</span><span class="tt">${esc(a)}<small>${esc(b)}</small></span>
       <button class="pen" data-act="slot-edit" data-i="${i}" aria-label="${t('edit_slot', { t: hm(s.start) })}">${I.pen}</button></div>`;
   }).join('') : `<div class="empty">${t('nothing')}</div>`;
-  const canPrev = dr.date > today, canNext = ex && T.addDays(dr.date, 1) < ex.date;
+  const canPrev = dr.date > today, lastDay = [T.addDays(today, 30), ...S.exams.map((x) => x.date)].sort().pop(), canNext = dr.date < lastDay;
   return `<div class="row" style="margin-top:-4px;flex-wrap:wrap">${statusLine(dr.check)}<span class="fs13 sub">${ex ? t('exam_in', { s: esc(ex.subject), n: T.dayDiff(today, ex.date) }) : ''}</span></div>${issues}
     <div class="glass plan grow" style="margin-top:-8px;overflow-y:auto">
       <div class="between" style="padding:0 8px"><span class="fs17 w7">${t('plan_of', { d: md(dr.date) })}</span>
@@ -429,7 +426,7 @@ function viewOnboarding() {
   return `<form class="view onb" id="onb"><div class="fs13 muted">${t('onb_kicker')}</div><h1>${t('onb_title')}</h1><p class="lead">${t('onb_body')}</p>
     <div class="glass pad-x">${rows}</div>
     <label class="check"><input type="checkbox" name="sample" checked>${t('onb_sample')}</label>
-    <div class="col" style="margin-top:auto;gap:12px"><button class="btn primary" type="submit" style="height:52px">${t('start_app')}</button><button class="btn" type="button" data-act="onb-later">${t('later')}</button></div></form>`;
+    <div class="col" style="margin-top:auto;gap:12px"><button class="btn primary" type="submit">${t('start_app')}</button><button class="btn" type="button" data-act="onb-later">${t('later')}</button></div></form>`;
 }
 
 // ---------- 描画 ----------
@@ -460,6 +457,36 @@ function render(anim = false) {
   lastKey = key;
   placeSegs(root);
   upgradeTimes(root);
+  fitEvents(root);
+}
+
+// 長い予定の名前は、文字を小さくして黒い枠に収める。それでも入らない長さは最後を「…」にする
+const pen = document.createElement('canvas').getContext('2d');
+function fitEvents(root = $('#screen')) {
+  // 月：1行のまま12→8.5px、足りなければ2行にして9→8px（マスに余裕があれば、枠を高くして11→8px）
+  const chips = [...root.querySelectorAll('.mgrid .chip:not(.more):not(.ph)')].map((el) => ({ el, w: el.clientWidth - 6, tall: !!el.closest('.roomy') }));
+  if (chips.length) pen.font = `500 12px ${getComputedStyle(chips[0].el).fontFamily}`;
+  for (const { el, w, tall } of chips) {
+    const len = pen.measureText(el.textContent).width / 12; // 1pxあたりの長さ
+    const one = Math.min(12, Math.floor((w / len) * 2) / 2);
+    const two = one < 8.5;
+    el.classList.toggle('two', two);
+    if (!two) { el.style.fontSize = one + 'px'; continue; }
+    for (const n of tall ? [11, 10, 9, 8] : [9, 8]) { el.style.fontSize = n + 'px'; if (el.scrollHeight <= el.clientHeight) break; }
+  }
+  // 日：名前と時刻が入る大きさを探す。入らなければ時刻を省く（下の一覧には出ている）
+  for (const blk of root.querySelectorAll('.tl .blk')) {
+    const b = blk.querySelector('b'), st = blk.querySelector('.stick');
+    blk.classList.toggle('tight', blk.offsetWidth < 90 || blk.offsetHeight < 60);
+    blk.classList.remove('notime', 'cut');
+    const fits = () => st.offsetTop + st.offsetHeight + 3 <= blk.clientHeight && st.scrollWidth <= st.clientWidth;
+    const shrink = () => [13, 12, 11, 10, 9].some((n) => { b.style.fontSize = n + 'px'; return fits(); });
+    if (shrink()) continue;
+    blk.classList.add('notime');
+    if (shrink()) continue;
+    blk.classList.add('cut');
+    b.style.webkitLineClamp = Math.max(1, Math.floor((blk.clientHeight - st.offsetTop) / 12)); // 9pxの1行は約12px
+  }
 }
 
 // 表示を切り替える小さなタブも、下のタブと同じように黒い面がすべって伸び縮みする
@@ -1105,7 +1132,6 @@ function drawer() {
       row(t('fullscreen'), sw('fullscreen', st.fullscreen, t('fullscreen')), t('fullscreen_sub')))}
     ${sec(t('life_study'),
       nav('rhythm-edit', t('rhythm'), rh) +
-      row(t('exam_days'), `<select class="inp sel-sm" data-chg="examDays" aria-label="${t('exam_days')}">${[3, 5, 7, 10, 14].map((n) => opt(n, n + t('days'), st.examDays)).join('')}</select>`, t('exam_days_sub', { n: st.examDays })) +
       row(t('notifications'), sw('notify', st.notify, t('notifications')), t('notify_note')))}
     ${sec(t('ics_sec'),
       `<label class="srw col"><span class="sl">${t('fav_account')}</span><input class="inp" type="email" data-chg="account" value="${esc(st.account)}" placeholder="name@gmail.com" autocomplete="email" aria-describedby="acc-note"><span class="ss" id="acc-note">${t('ics_note')}</span></label>` +
@@ -1199,7 +1225,7 @@ const ACT = {
   },
   'd-pick': (el) => { const back = el.dataset.d < ui.day; ui.day = el.dataset.d; render(back ? 'l' : 'r'); },
   'sd-open': (el) => { ui.sday = el.dataset.d; ui.study = 'day'; render('r'); },
-  'go-ai': () => { ui.ai = 'study'; ui.aiDate = AI.isTestWeek(S, ui.sday) ? ui.sday : null; ui.draft = null; switchTab(3); },
+  'go-ai': () => { ui.ai = 'study'; ui.aiDate = ui.sday >= TODAY() ? ui.sday : null; ui.draft = null; switchTab(3); },
   'ev-new': () => eventSheet(null, ui.sched === 'day' ? ui.day : null),
   'ev-open': (el) => eventSheet(el.dataset.id, el.dataset.d),
   'ev-del': (el) => {
@@ -1213,7 +1239,7 @@ const ACT = {
     after(() => confirmSheet({ title: t('del_q', { t: esc(e.title) + ' ' + md(d) }), note: t('del_one_note'), verb: t('delete'),
       onOk: () => withUndo(t('deleted'), () => { (e.except ||= []).push(d); }) }));
   },
-  'todo-new': () => todoSheet(null), 'todo-new-plan': () => todoSheet(null, 'plan'),
+  'todo-new': () => todoSheet(null), 'todo-new-plan': () => todoSheet(null, 'plan'), 'todo-new-study': () => todoSheet(null, 'study'),
   'todo-open': (el) => todoSheet(el.dataset.id),
   'todo-del': (el) => {
     const td = S.todos.find((x) => x.id === el.dataset.id);
@@ -1317,8 +1343,6 @@ document.addEventListener('change', async (ev) => {
     ui.draft = null; persist(); render(); doneToast(td, prev);
   } else if (k === 'glass') {
     S.settings.glass = +el.value; $('#glassv').textContent = el.value + '%'; applyLook(); persist();
-  } else if (k === 'examDays') {
-    S.settings.examDays = +el.value; ui.draft = null; persist(); render(); drawer();
   } else if (k === 'account') {
     S.settings.account = el.value.trim(); persist(); toast(t('saved'));
   } else if (k === 'bg') {
@@ -1509,7 +1533,12 @@ document.addEventListener('keydown', (ev) => {
     return;
   }
   const layer = $('#layer');
-  if (!layer.classList.contains('on')) return;
+  if (!layer.classList.contains('on')) {
+    // パソコンでは、月を左右の矢印キーで移る
+    const m = { ArrowLeft: 'm-prev', ArrowRight: 'm-next' }[ev.key];
+    if (m && S.settings.onboarded && ui.tab === 0 && ui.sched === 'month') STEP[m]();
+    return;
+  }
   if (ev.key === 'Escape') { dismissLayer(); return; }
   if (ev.key !== 'Tab') return;
   const items = [...layer.querySelectorAll('button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])')].filter((el) => !el.disabled && el.offsetParent !== null && el.type !== 'hidden');
@@ -1527,7 +1556,12 @@ function keepFull() {
   document.documentElement.style.setProperty('--full', fullH + 'px');
 }
 keepFull();
-window.addEventListener('resize', () => { keepFull(); updateTabbar(false); placeSegs(document); });
+window.addEventListener('resize', () => {
+  const h = fullH;
+  keepFull();
+  if (h !== fullH && S.settings.onboarded && ui.tab === 0 && ui.sched === 'month') render();
+  updateTabbar(false); placeSegs(document); fitEvents();
+});
 
 // ---------- 起動 ----------
 applyLook();

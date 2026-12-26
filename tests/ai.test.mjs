@@ -11,8 +11,13 @@ const today = T.today();
 const tomorrow = T.addDays(today, 1);
 const ok = (msg) => console.log('  ✓ ' + msg);
 
-// 1. 試験1週間前の判定
-assert.equal(AI.isTestWeek(state, today), true); ok('試験の1週間前なら計画を作れる');
+// 1. 試験までの日数に関係なく計画を作れる
+for (const n of [60, null]) {
+  const far = JSON.parse(JSON.stringify(state));
+  far.exams = n ? far.exams.map((x) => ({ ...x, date: T.addDays(today, n) })) : [];
+  assert.ok(AI.buildStudyDay(far, tomorrow).slots.some((s) => s.kind === 'study'));
+}
+ok('試験が先でも、試験がなくても計画を作れる');
 
 // 2. 明日の計画：予定・食事と重ならず、起床から就寝の間、30分の枠と休憩
 const plan = AI.buildStudyDay(state, tomorrow);
