@@ -67,7 +67,7 @@ const fab = (act, label) => `<button class="fab" data-act="${act}" aria-label="$
 const todayBtn = (act, isNow) => `<button class="btn-pill glass" data-act="${act}" ${isNow ? 'aria-disabled="true"' : ''}>${t('today')}</button>`;
 const bar = (ratio) => `<div class="bar"><i style="transform:scaleX(${Math.max(0, Math.min(1, ratio)).toFixed(3)})"></i></div>`;
 function dateHead(d, extra, prev, next, todayAct) {
-  return `<div class="datehead"><div class="f1"><span class="fs40 dot">${+d.slice(8)}</span><span class="fs15 w5">${t('wd_long')[T.weekday(d)]}</span><span class="fs13 muted">${monName(+d.slice(5, 7) - 1)}</span>${extra || ''}</div>${todayAct ? todayBtn(todayAct, d === TODAY()) : ''}${navs(prev, next, t('prev_day'), t('next_day'))}</div>`;
+  return `<div class="datehead"><div class="f1"><span class="fs40 dot">${+d.slice(8)}</span><span class="fs15 w5">${t('wd_long')[T.weekday(d)]}</span><span class="fs13 muted">${monName(+d.slice(5, 7) - 1)}</span>${extra || ''}</div>${todayAct ? todayBtn(todayAct, d === TODAY()) : ''}${prev ? navs(prev, next, t('prev_day'), t('next_day')) : ''}</div>`;
 }
 
 // ---------- 予定：月 ----------
@@ -167,7 +167,7 @@ function viewDay() {
   const all = [...carried, ...evs];
   const list = all.length ? all.map((e) => `<button class="lrow" data-act="ev-open" data-id="${e.id}" data-d="${d}"><span class="tm">${carried.includes(e) ? `〜${e.end}` : (e.allDay ? t('all_day') : e.start)}</span><span class="tt ell">${esc(e.title)}</span><span class="pl ell">${esc(e.place || (AI.isMultiDay(e) ? `〜${mdShort(e.endDate)}` : ''))}</span></button>`).join('') : `<div class="empty">${t('no_events')}</div>`;
   return {
-    html: header(t('tab_sched'), seg('sched', [['month', t('month')], ['day', t('day')]], 'day')) + dateHead(d, '', 'd-prev', 'd-next', 'd-today') +
+    html: header(t('tab_sched'), seg('sched', [['month', t('month')], ['day', t('day')]], 'day')) + dateHead(d, '', '', '', 'd-today') +
       `<div class="wstrip glass">${strip}</div>
        <div class="glass tlcard"><div class="hscroll" data-k="daytl" data-scroll="${Math.round(scrollTo)}"><div class="tl" style="width:${(H1 - H0) * HW}px;height:128px">${ticks}${tl}${nowHtml}</div></div></div>
        <div class="label"><span>${t('day_events')}</span><span>${t('n_items', { n: all.length })}</span></div>
@@ -1534,9 +1534,9 @@ document.addEventListener('keydown', (ev) => {
   }
   const layer = $('#layer');
   if (!layer.classList.contains('on')) {
-    // パソコンでは、月を左右の矢印キーで移る
-    const m = { ArrowLeft: 'm-prev', ArrowRight: 'm-next' }[ev.key];
-    if (m && S.settings.onboarded && ui.tab === 0 && ui.sched === 'month') STEP[m]();
+    // パソコンでは、予定の月と日を左右の矢印キーで移る
+    const dir = { ArrowLeft: 'prev', ArrowRight: 'next' }[ev.key];
+    if (dir && S.settings.onboarded && ui.tab === 0) STEP[(ui.sched === 'month' ? 'm-' : 'd-') + dir]();
     return;
   }
   if (ev.key === 'Escape') { dismissLayer(); return; }
