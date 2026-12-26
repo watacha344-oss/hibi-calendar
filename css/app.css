@@ -108,11 +108,11 @@ p { font-weight: 400; }
 .tabbar { position: absolute; left: 20px; right: 20px; bottom: calc(20px + var(--safe-b)); height: 64px; border-radius: 32px; z-index: 6; }
 .tabbar .ind { position: absolute; top: 6px; bottom: 6px; left: 6px; }
 .tabbar .ind i { position: absolute; inset: 0; border-radius: 26px; background: var(--accent); }
-.ind.go, .sind.go { animation: slide 420ms var(--ease); }
-.ind.go i, .sind.go i { transform-origin: var(--o, 0%) 50%; animation: stretch 420ms var(--ease); }
-/* 動きの大きさは、最初の版の60% */
+.ind.go, .sind.go { animation: slide 280ms var(--ease); }
+.ind.go i, .sind.go i { transform-origin: var(--o, 0%) 50%; animation: stretch 280ms var(--ease); }
+/* 動く量は最初の版の60%、伸び縮みは10%。よく押す所なので短めにする */
 @keyframes slide { from { translate: var(--dx, 0) 0; } }
-@keyframes stretch { 0% { transform: none; opacity: .4; } 35% { transform: scaleX(1.27) scaleY(.89); opacity: 1; } 70% { transform: scaleX(.98) scaleY(1.02); } 100% { transform: none; } }
+@keyframes stretch { 0% { transform: none; opacity: .4; } 35% { transform: scaleX(1.1) scaleY(.96); opacity: 1; } 70% { transform: scaleX(.99) scaleY(1.01); } 100% { transform: none; } }
 .tabbar .tabs { position: absolute; inset: 6px; display: flex; }
 .tab { flex: 1; display: grid; place-items: center; border-radius: 26px; color: var(--sub); transition: color 200ms var(--ease); }
 .tab[aria-selected="true"] { color: var(--on-accent); }
@@ -344,8 +344,8 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .trow-in input { height: 44px; padding: 0 12px; border: none; border-radius: var(--r-ctl); background: var(--chip); font-size: 15px; font-weight: 700; }
 
 /* 切り替えの動き：ヘッダーは固定し、ほかを進む向きに合わせて左右から小さくすべり込ませる */
-.view.slide-r > :not(.hdr):not(.seg) { animation: inR 300ms var(--ease); }
-.view.slide-l > :not(.hdr):not(.seg) { animation: inL 300ms var(--ease); }
+.view.slide-r > :not(.hdr):not(.seg) { animation: inR 250ms var(--ease); }
+.view.slide-l > :not(.hdr):not(.seg) { animation: inL 250ms var(--ease); }
 @keyframes inR { from { transform: translateX(12px); } to { transform: none; } }
 @keyframes inL { from { transform: translateX(-12px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; animation: none !important; } }
