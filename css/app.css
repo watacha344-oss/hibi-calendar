@@ -106,10 +106,10 @@ p { font-weight: 400; }
 
 /* タブバー */
 .tabbar { position: absolute; left: 20px; right: 20px; bottom: calc(20px + var(--safe-b)); height: 64px; border-radius: 32px; z-index: 6; }
-.tabbar .ind { position: absolute; top: 6px; bottom: 6px; left: 6px; transition: transform 460ms var(--ease); --o: 0%; }
-.tabbar .ind i { position: absolute; inset: 0; border-radius: 26px; background: var(--accent); transform-origin: var(--o) 50%; }
-.tabbar .ind.go i { animation: stretch 460ms var(--ease); }
-@keyframes stretch { 0% { transform: none; } 35% { transform: scaleX(1.45) scaleY(.82); } 70% { transform: scaleX(.96) scaleY(1.03); } 100% { transform: none; } }
+.tabbar .ind { position: absolute; top: 6px; bottom: 6px; left: 6px; }
+.tabbar .ind i { position: absolute; inset: 0; border-radius: 26px; background: var(--accent); }
+.tabbar .ind.go i { animation: nudge 180ms var(--ease); }
+@keyframes nudge { from { transform: translateX(var(--dx, 0)); opacity: .3; } to { transform: none; opacity: 1; } }
 .tabbar .tabs { position: absolute; inset: 6px; display: flex; }
 .tab { flex: 1; display: grid; place-items: center; border-radius: 26px; color: var(--sub); transition: color 200ms var(--ease); }
 .tab[aria-selected="true"] { color: var(--on-accent); }
@@ -129,16 +129,8 @@ p { font-weight: 400; }
 .tab[aria-selected="true"] .bar1 { transform: translateY(2.5px); }
 .tab[aria-selected="true"] .bar2 { transform: translateY(-2.5px); }
 .tab svg { transform-origin: 50% 50%; }
-.tab.pop.t0 svg { animation: calPop 640ms var(--ease); }
-@keyframes calPop { 0% { transform: none; } 30% { transform: rotate(-12deg) scale(1.12); } 60% { transform: rotate(5deg) scale(.98); } 100% { transform: none; } }
-.tab.pop.t1 svg { animation: bookPop 700ms var(--ease); }
-@keyframes bookPop { 0% { transform: none; } 25% { transform: scale(.78, 1.06) translateY(-2px); } 60% { transform: scale(1.1, .96); } 100% { transform: none; } }
-.tab.pop.t2 svg { animation: todoPop 620ms var(--ease); }
-.tab.pop.t2 .todo-row2 { animation: rowSlide 620ms var(--ease); }
-@keyframes todoPop { 0% { transform: none; } 30% { transform: translateY(-4px) scale(1.08); } 65% { transform: translateY(1px); } 100% { transform: none; } }
-@keyframes rowSlide { 0% { transform: translateX(-6px); opacity: .2; } 100% { transform: translateX(1.5px); opacity: 1; } }
-.tab.pop.t3 svg { transform-origin: 50% 10%; animation: bulbSwing 760ms var(--ease); }
-@keyframes bulbSwing { 0% { transform: none; } 20% { transform: rotate(-16deg); } 45% { transform: rotate(11deg); } 70% { transform: rotate(-5deg); } 100% { transform: none; } }
+.tab.pop svg { animation: tabPop 200ms var(--ease); }
+@keyframes tabPop { from { transform: scale(.94); } to { transform: none; } }
 
 /* 月 */
 .month { display: flex; flex-direction: column; padding: 12px 8px 4px; }
@@ -341,10 +333,10 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .trow-in input { height: 44px; padding: 0 12px; border: none; border-radius: var(--r-ctl); background: var(--chip); font-size: 15px; font-weight: 700; }
 
 /* 切り替えの動き：ヘッダーは固定し、ほかを進む向きに合わせて左右から小さくすべり込ませる */
-.view.slide-r > :not(.hdr):not(.seg) { animation: inR 300ms var(--ease); }
-.view.slide-l > :not(.hdr):not(.seg) { animation: inL 300ms var(--ease); }
-@keyframes inR { from { transform: translateX(20px); } to { transform: none; } }
-@keyframes inL { from { transform: translateX(-20px); } to { transform: none; } }
+.view.slide-r > :not(.hdr):not(.seg) { animation: inR 200ms var(--ease); }
+.view.slide-l > :not(.hdr):not(.seg) { animation: inL 200ms var(--ease); }
+@keyframes inR { from { transform: translateX(8px); } to { transform: none; } }
+@keyframes inL { from { transform: translateX(-8px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; animation: none !important; } }
 
 /* 折り返しの修正：ラベルが1文字ずつ縦に並ばないようにする */
@@ -382,12 +374,12 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .seg.full button::before { inset: -6px -2px; }
 .switch::before { inset: -8px -2px; }
 
-/* すべる表示タブ */
+/* 表示タブの黒い面 */
 .seg.has-ind button[aria-selected="true"] { background: transparent; }
-.seg .sind { position: absolute; top: 4px; bottom: 4px; left: 0; transition: transform 420ms var(--ease), width 0s; --o: 0%; pointer-events: none; }
-.seg .sind i { position: absolute; inset: 0; border-radius: 14px; background: var(--accent); transform-origin: var(--o) 50%; }
+.seg .sind { position: absolute; top: 4px; bottom: 4px; left: 0; pointer-events: none; }
+.seg .sind i { position: absolute; inset: 0; border-radius: 14px; background: var(--accent); }
 .seg.full .sind i { border-radius: 16px; }
-.seg .sind.go i { animation: stretch 420ms var(--ease); }
+.seg .sind.go i { animation: nudge 180ms var(--ease); }
 .seg.has-ind button { z-index: 1; }
 
 /* 英語の月の見出しが折り返さないように */
@@ -443,3 +435,56 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .tl .blk { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .tl .blk.rest { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .tl .blk.done { background: var(--chip); color: var(--muted); box-shadow: none; }
+
+/* ===== 使い心地の調整 ===== */
+/* ボタンの文字は中央にそろえる */
+.btn, .btn-pill, .seg button, .mseg button { text-align: center; }
+/* 右下の＋が、いちばん下の行に重ならないように */
+.view:not(.fill):has(+ .fab) { padding-bottom: calc(172px + var(--safe-b)); }
+/* 「元に戻す」が出ているあいだも＋を押せるように、右をあける */
+.toast.act { right: 88px; }
+/* キーボードが出ても背景とカレンダーは縮めない（--full は js/app.js で入れる） */
+#screen { position: absolute; top: 0; left: 0; right: 0; height: var(--full, 100%); }
+.bg { bottom: auto; height: calc(var(--full, 100%) + 24px); }
+/* 長い入力でも、保存のボタンはいつも見える所に置く */
+.sheet { scroll-padding-bottom: 88px; overscroll-behavior: contain; }
+.sheet > .btn-row:has(.primary) { position: sticky; bottom: calc(-32px - var(--safe-b)); z-index: 3; margin: -8px -20px; padding: 8px 20px calc(12px + var(--safe-b)); background: #FAFAF9; }
+[data-theme="dark"] .sheet > .btn-row:has(.primary) { background: #18181A; }
+/* 上のつまみと見出しは、下に引いて閉じられる */
+.sheet > .grab, .sheet > h2 { touch-action: none; }
+.grab { position: relative; }
+.grab::before { content: ''; position: absolute; inset: -12px -160px; }
+
+/* ===== ボタンの大きさは3段階：小40・標準48・追加56（小も押せる範囲は44以上） ===== */
+.icon-btn, .round { width: 40px; height: 40px; position: relative; }
+.btn-pill, .btn.sm, .toast button { height: 40px; }
+.btn, .danger-row { height: 48px; min-height: 0; }
+.btn.sm { height: 40px; }
+.seg, .mseg { height: 40px; padding: 4px; gap: 4px; border-radius: 20px; flex: none; }
+.seg button, .seg.full button, .mseg button { height: 32px; border-radius: 16px; padding: 0 14px; font-size: 14px; }
+.seg .sind i { border-radius: 16px; }
+.sheet .seg.full button { font-size: 13px; padding: 0 4px; }
+.mseg button { font-size: 13px; }
+.sel-sm { height: 40px; }
+.hdr { min-height: 40px; }
+.icon-btn::before { content: ''; position: absolute; inset: -2px; }
+.seg button::before, .seg.full button::before, .mseg button::before { inset: -6px -2px; }
+.datehead { min-height: 40px; }
+
+/* ===== 長い予定の名前を枠に収める（大きさは js/app.js の fitEvents で決める） ===== */
+.mgrid .chip:not(.more) { padding: 0 3px; text-overflow: ellipsis; }
+.mgrid .chip.two { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 10px; white-space: normal; overflow-wrap: anywhere; line-break: loose; }
+.mgrid .roomy .chip.two { height: 26px; line-height: 13px; }
+.cell > .chip { flex: none; }
+.nmore { position: absolute; top: 4px; right: 4px; line-height: 24px; font-size: 12px; color: var(--muted); }
+.tl .blk { overflow: clip; }
+.tl .blk .stick { overflow-wrap: anywhere; }
+.tl .blk.tight { padding: 4px 0; } .tl .blk.tight .stick { padding: 0 5px; }
+.tl .blk.tight small { margin-top: 0; }
+.tl .blk b { line-height: 1.3; }
+.tl .blk.notime small { display: none; }
+.tl .blk.cut b { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+/* この日の予定の一覧では、名前を切らずに折り返す */
+.lrow { padding: 8px 0; }
+.lrow .tt { white-space: normal; overflow-wrap: anywhere; line-height: 1.4; }
+.lrow .pl { max-width: 35%; }
