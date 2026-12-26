@@ -4,7 +4,7 @@ const D = {
   menu_open: ['メニューを開く', 'Open menu'], menu_close: ['メニューを閉じる', 'Close menu'],
   month: ['月', 'Month'], day: ['日', 'Day'], week: ['週', 'Week'],
   today: ['今日', 'Today'],
-  prev_day: ['前の日', 'Previous day'], next_day: ['次の日', 'Next day'], prev_week: ['前の週', 'Previous week'], next_week: ['次の週', 'Next week'],
+  prev_day: ['前の日', 'Previous day'], next_day: ['次の日', 'Next day'],
   legend_plan: ['予定', 'Event'], legend_exam: ['試験', 'Exam'],
   day_events: ['この日の予定', 'Events'], n_items: ['{n}件', '{n}'], no_events: ['予定はありません', 'No events'],
   add_event: ['予定を追加', 'Add event'], edit_event: ['予定を編集', 'Edit event'],
