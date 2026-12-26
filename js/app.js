@@ -488,7 +488,11 @@ function fitEvents(root = $('#screen')) {
   }
 }
 
-// 表示を切り替える小さなタブも、下のタブと同じように黒い面がすべって伸び縮みする
+// 黒い面は端から端まですべらせず、選んだ場所で進む向きに少しだけ動かして出す
+function nudge(ind, right) {
+  ind.style.setProperty('--dx', right ? '-6px' : '6px');
+  ind.classList.remove('go'); void ind.offsetWidth; ind.classList.add('go');
+}
 function placeSegs(root) {
   const anim = ui.segAnim;
   ui.segAnim = null;
@@ -499,15 +503,9 @@ function placeSegs(root) {
     if (idx < 0 || !btns[idx].offsetWidth) return;
     const at = (b) => { ind.style.width = b.offsetWidth + 'px'; ind.style.transform = `translateX(${b.offsetLeft}px)`; };
     if (anim && anim.k === sg.dataset.seg && btns[anim.from]) {
-      ind.style.transition = 'none';
-      at(btns[anim.from]);
-      void ind.offsetWidth;
-      ind.style.transition = '';
-      ind.style.setProperty('--o', idx > anim.from ? '0%' : '100%');
-      ind.classList.remove('go'); void ind.offsetWidth; ind.classList.add('go');
-    } else ind.style.transition = 'none';
+      nudge(ind, idx > anim.from);
+    }
     at(btns[idx]);
-    if (!anim || anim.k !== sg.dataset.seg) { void ind.offsetWidth; ind.style.transition = ''; }
   });
 }
 
@@ -612,7 +610,6 @@ function buildTabbar() {
   tb.innerHTML = `<span class="ind" aria-hidden="true"><i></i></span><div class="tabs">${TAB_ICONS.map((ic, i) => `<button class="tab t${i}" role="tab" data-act="tab" data-i="${i}" aria-label="${names[i]}" title="${names[i]}" aria-selected="${i === ui.tab}">${ic}</button>`).join('')}</div>`;
   updateTabbar(false);
 }
-// 黒い面は transform だけで動かす（位置や幅のプロパティは動かさない）
 function updateTabbar(animate) {
   const tb = $('#tabbar');
   const ind = $('.ind', tb);
@@ -620,13 +617,8 @@ function updateTabbar(animate) {
   if (!w) return;
   const slot = (w - 12) / 4;
   ind.style.width = slot + 'px';
-  if (!animate) ind.style.transition = 'none';
   ind.style.transform = `translateX(${ui.tab * slot}px)`;
-  if (!animate) { void ind.offsetWidth; ind.style.transition = ''; }
-  else {
-    ind.style.setProperty('--o', ui.tab > ui.prevTab ? '0%' : '100%');
-    ind.classList.remove('go'); void ind.offsetWidth; ind.classList.add('go');
-  }
+  if (animate) nudge(ind, ui.tab > ui.prevTab);
   tb.querySelectorAll('.tab').forEach((b, i) => b.setAttribute('aria-selected', String(i === ui.tab)));
 }
 
