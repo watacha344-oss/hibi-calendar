@@ -488,10 +488,11 @@ function fitEvents(root = $('#screen')) {
   }
 }
 
-// 黒い面は端から端まですべらせず、選んだ場所で進む向きに短くすべらせて出す（前の場所までの4割、最大40px）
+// 黒い面は、前の場所からの距離の6割だけすべらせる（最初の版の動きの60%）
 // dist は前の場所からの距離（右へ進むときが正）
 function nudge(ind, dist) {
-  ind.style.setProperty('--dx', Math.max(-40, Math.min(40, -dist * 0.4)) + 'px');
+  ind.style.setProperty('--dx', -dist * 0.6 + 'px');
+  ind.style.setProperty('--o', dist > 0 ? '0%' : '100%');
   ind.classList.remove('go'); void ind.offsetWidth; ind.classList.add('go');
 }
 function placeSegs(root) {

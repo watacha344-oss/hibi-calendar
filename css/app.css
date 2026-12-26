@@ -108,8 +108,11 @@ p { font-weight: 400; }
 .tabbar { position: absolute; left: 20px; right: 20px; bottom: calc(20px + var(--safe-b)); height: 64px; border-radius: 32px; z-index: 6; }
 .tabbar .ind { position: absolute; top: 6px; bottom: 6px; left: 6px; }
 .tabbar .ind i { position: absolute; inset: 0; border-radius: 26px; background: var(--accent); }
-.tabbar .ind.go i { animation: nudge 300ms var(--ease); }
-@keyframes nudge { from { transform: translateX(var(--dx, 0)); opacity: .3; } to { transform: none; opacity: 1; } }
+.ind.go, .sind.go { animation: slide 420ms var(--ease); }
+.ind.go i, .sind.go i { transform-origin: var(--o, 0%) 50%; animation: stretch 420ms var(--ease); }
+/* 動きの大きさは、最初の版の60% */
+@keyframes slide { from { translate: var(--dx, 0) 0; } }
+@keyframes stretch { 0% { transform: none; opacity: .4; } 35% { transform: scaleX(1.27) scaleY(.89); opacity: 1; } 70% { transform: scaleX(.98) scaleY(1.02); } 100% { transform: none; } }
 .tabbar .tabs { position: absolute; inset: 6px; display: flex; }
 .tab { flex: 1; display: grid; place-items: center; border-radius: 26px; color: var(--sub); transition: color 200ms var(--ease); }
 .tab[aria-selected="true"] { color: var(--on-accent); }
@@ -130,13 +133,15 @@ p { font-weight: 400; }
 .tab[aria-selected="true"] .bar2 { transform: translateY(-2.5px); }
 .tab svg { transform-origin: 50% 50%; }
 /* 選んだアイコンは、それぞれ小さく1回だけ動く */
-.tab.pop svg { animation: 360ms var(--ease); }
+.tab.pop svg { animation: 600ms var(--ease); }
 .tab.pop.t0 svg { animation-name: calPop; } .tab.pop.t1 svg { animation-name: bookPop; } .tab.pop.t2 svg { animation-name: todoPop; }
 .tab.pop.t3 svg { animation-name: bulbSwing; transform-origin: 50% 10%; }
-@keyframes calPop { 35% { transform: rotate(-6deg) scale(1.05); } }
-@keyframes bookPop { 35% { transform: scale(.9, 1.03); } }
-@keyframes todoPop { 35% { transform: translateY(-2px) scale(1.04); } }
-@keyframes bulbSwing { 30% { transform: rotate(-7deg); } 65% { transform: rotate(4deg); } }
+.tab.pop.t2 .todo-row2 { animation: rowSlide 600ms var(--ease); }
+@keyframes calPop { 30% { transform: rotate(-7deg) scale(1.07); } 60% { transform: rotate(3deg) scale(.99); } }
+@keyframes bookPop { 25% { transform: scale(.87, 1.04) translateY(-1px); } 60% { transform: scale(1.06, .98); } }
+@keyframes todoPop { 30% { transform: translateY(-2.4px) scale(1.05); } 65% { transform: translateY(.6px); } }
+@keyframes rowSlide { from { transform: translateX(-3px); opacity: .5; } }
+@keyframes bulbSwing { 20% { transform: rotate(-10deg); } 45% { transform: rotate(7deg); } 70% { transform: rotate(-3deg); } }
 
 /* 月 */
 .month { display: flex; flex-direction: column; padding: 12px 8px 4px; }
@@ -339,10 +344,10 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .trow-in input { height: 44px; padding: 0 12px; border: none; border-radius: var(--r-ctl); background: var(--chip); font-size: 15px; font-weight: 700; }
 
 /* 切り替えの動き：ヘッダーは固定し、ほかを進む向きに合わせて左右から小さくすべり込ませる */
-.view.slide-r > :not(.hdr):not(.seg) { animation: inR 240ms var(--ease); }
-.view.slide-l > :not(.hdr):not(.seg) { animation: inL 240ms var(--ease); }
-@keyframes inR { from { transform: translateX(14px); } to { transform: none; } }
-@keyframes inL { from { transform: translateX(-14px); } to { transform: none; } }
+.view.slide-r > :not(.hdr):not(.seg) { animation: inR 300ms var(--ease); }
+.view.slide-l > :not(.hdr):not(.seg) { animation: inL 300ms var(--ease); }
+@keyframes inR { from { transform: translateX(12px); } to { transform: none; } }
+@keyframes inL { from { transform: translateX(-12px); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0ms !important; animation: none !important; } }
 
 /* 折り返しの修正：ラベルが1文字ずつ縦に並ばないようにする */
@@ -385,7 +390,6 @@ select.inp { appearance: none; background-image: linear-gradient(45deg, transpar
 .seg .sind { position: absolute; top: 4px; bottom: 4px; left: 0; pointer-events: none; }
 .seg .sind i { position: absolute; inset: 0; border-radius: 14px; background: var(--accent); }
 .seg.full .sind i { border-radius: 16px; }
-.seg .sind.go i { animation: nudge 300ms var(--ease); }
 .seg.has-ind button { z-index: 1; }
 
 /* 英語の月の見出しが折り返さないように */
