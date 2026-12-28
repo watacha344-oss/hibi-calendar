@@ -50,6 +50,7 @@ function sanitize(state) {
     .filter((t) => t && typeof t === 'object' && vId(t.id))
     .map((t) => {
       const o = { ...t, id: vId(t.id), due: vDate(t.due) };
+      o.area = o.area === 'study' ? 'study' : 'plan';
       o.subs = arr(o.subs).filter((s) => s && typeof s === 'object' && vId(s.id)).map((s) => ({ ...s, id: vId(s.id) }));
       return o;
     });
@@ -65,8 +66,21 @@ function sanitize(state) {
       return o;
     });
   if (state.settings && typeof state.settings === 'object') {
-    state.settings.rhythm = vRhythm(state.settings.rhythm, def.settings.rhythm);
-    state.settings.rhythmWeekend = state.settings.rhythmWeekend ? vRhythm(state.settings.rhythmWeekend, def.settings.rhythm) : null;
+    const s = state.settings, ds = def.settings;
+    const vNum = (v, dv, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dv; };
+    // 属性やテキストへそのまま出る数値・列挙・真偽値もここで矯正する。
+    s.glass = vNum(s.glass, ds.glass, 0, 100);
+    s.weekStart = (s.weekStart === 0 || s.weekStart === 1) ? s.weekStart : ds.weekStart;
+    s.dailyStudyMax = vNum(s.dailyStudyMax, ds.dailyStudyMax, 0, 1440);
+    s.theme = s.theme === 'dark' ? 'dark' : 'light';
+    s.lang = s.lang === 'en' ? 'en' : 'ja';
+    for (const k of ['notify', 'onboarded', 'hasBg', 'fullscreen']) s[k] = !!s[k];
+    if (typeof s.account !== 'string') s.account = '';
+    s.rhythm = vRhythm(s.rhythm, ds.rhythm);
+    s.rhythmWeekend = s.rhythmWeekend ? vRhythm(s.rhythmWeekend, ds.rhythm) : null;
+  }
+  if (state.ai && typeof state.ai === 'object') {
+    state.ai.updates = Number(state.ai.updates) || 0; // t() はエスケープしないため数値に固定
   }
   return state;
 }
