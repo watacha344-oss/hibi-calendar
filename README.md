@@ -29,6 +29,7 @@ APIにもネットにもつながず、端末の中だけで動きます。学�
 
 ```
 node tests/ai.test.mjs
+node tests/security.test.mjs
 ```
 
 ## ファイル
