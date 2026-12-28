@@ -45,8 +45,9 @@ export function parseICS(text) {
   const out = [];
   let cur = null;
   const val = (l) => l.slice(l.indexOf(':') + 1);
-  const toDate = (v) => v.slice(0, 4) + '-' + v.slice(4, 6) + '-' + v.slice(6, 8);
-  const toTime = (v) => (v.length >= 13 ? v.slice(9, 11) + ':' + v.slice(11, 13) : null);
+  // 数値形式を厳格に検証する（不正な日付・時刻はそのまま属性へ出さない）。
+  const toDate = (v) => (/^\d{8}/.test(v) ? v.slice(0, 4) + '-' + v.slice(4, 6) + '-' + v.slice(6, 8) : null);
+  const toTime = (v) => (/^\d{8}T\d{4}/.test(v) ? v.slice(9, 11) + ':' + v.slice(11, 13) : null);
   for (const l of lines) {
     if (l === 'BEGIN:VEVENT') cur = { id: uid(), title: '', place: '', repeat: 'none', notify: -1, kind: 'plan', allDay: false };
     else if (l === 'END:VEVENT' && cur) {
