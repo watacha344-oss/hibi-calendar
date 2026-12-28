@@ -19,13 +19,79 @@ export function defaults() {
   };
 }
 
+// ---------- 取り込みデータの検証（XSS対策） ----------
+// id・日付・時刻は描画時に属性へそのまま書き出されるため、ここで厳格に検証する。
+// 正規の値（uid は英数字、日付は YYYY-MM-DD、時刻は HH:MM）はそのまま通り、
+// 相互参照（todoId・subId）も保たれる。悪性な値を持つ要素だけが取り除かれる。
+const RE_ID = /^[a-z0-9]+$/i;
+const RE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const RE_TIME = /^\d{2}:\d{2}$/;
+const vId = (v) => (typeof v === 'string' && RE_ID.test(v) ? v : null);
+const vDate = (v) => (typeof v === 'string' && RE_DATE.test(v) ? v : null);
+const vTime = (v, def) => (typeof v === 'string' && RE_TIME.test(v) ? v : def);
+function vRhythm(r, def) {
+  if (!r || typeof r !== 'object') return { ...def };
+  return { wake: vTime(r.wake, def.wake), breakfast: vTime(r.breakfast, def.breakfast), lunch: vTime(r.lunch, def.lunch), dinner: vTime(r.dinner, def.dinner), sleep: vTime(r.sleep, def.sleep) };
+}
+function sanitize(state) {
+  const def = defaults();
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  state.events = arr(state.events)
+    .filter((e) => e && typeof e === 'object' && vId(e.id) && vDate(e.date))
+    .map((e) => {
+      const o = { ...e, id: vId(e.id), date: vDate(e.date), start: vTime(e.start, '00:00'), end: vTime(e.end, '23:59') };
+      o.endDate = vDate(o.endDate) || undefined;
+      o.until = vDate(o.until) || undefined;
+      if (Array.isArray(o.except)) o.except = o.except.filter(vDate); else delete o.except;
+      if (o.todoId != null) o.todoId = vId(o.todoId) || undefined;
+      return o;
+    });
+  state.todos = arr(state.todos)
+    .filter((t) => t && typeof t === 'object' && vId(t.id))
+    .map((t) => {
+      const o = { ...t, id: vId(t.id), due: vDate(t.due) };
+      o.area = o.area === 'study' ? 'study' : 'plan';
+      o.subs = arr(o.subs).filter((s) => s && typeof s === 'object' && vId(s.id)).map((s) => ({ ...s, id: vId(s.id) }));
+      return o;
+    });
+  state.exams = arr(state.exams)
+    .filter((x) => x && typeof x === 'object' && vId(x.id) && vDate(x.date))
+    .map((x) => ({ ...x, id: vId(x.id), date: vDate(x.date) }));
+  state.studyPlan = arr(state.studyPlan)
+    .filter((b) => b && typeof b === 'object' && vId(b.id) && vDate(b.date))
+    .map((b) => {
+      const o = { ...b, id: vId(b.id), date: vDate(b.date), start: vTime(b.start, '00:00'), end: vTime(b.end, '23:59') };
+      if (o.todoId != null) o.todoId = vId(o.todoId) || undefined;
+      if (o.subId != null) o.subId = vId(o.subId) || undefined;
+      return o;
+    });
+  if (state.settings && typeof state.settings === 'object') {
+    const s = state.settings, ds = def.settings;
+    const vNum = (v, dv, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dv; };
+    // 属性やテキストへそのまま出る数値・列挙・真偽値もここで矯正する。
+    s.glass = vNum(s.glass, ds.glass, 0, 100);
+    s.weekStart = (s.weekStart === 0 || s.weekStart === 1) ? s.weekStart : ds.weekStart;
+    s.dailyStudyMax = vNum(s.dailyStudyMax, ds.dailyStudyMax, 0, 1440);
+    s.theme = s.theme === 'dark' ? 'dark' : 'light';
+    s.lang = s.lang === 'en' ? 'en' : 'ja';
+    for (const k of ['notify', 'onboarded', 'hasBg', 'fullscreen']) s[k] = !!s[k];
+    if (typeof s.account !== 'string') s.account = '';
+    s.rhythm = vRhythm(s.rhythm, ds.rhythm);
+    s.rhythmWeekend = s.rhythmWeekend ? vRhythm(s.rhythmWeekend, ds.rhythm) : null;
+  }
+  if (state.ai && typeof state.ai === 'object') {
+    state.ai.updates = Number(state.ai.updates) || 0; // t() はエスケープしないため数値に固定
+  }
+  return state;
+}
+
 export function load() {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return defaults();
     const d = JSON.parse(raw);
     const base = defaults();
-    return { ...base, ...d, settings: { ...base.settings, ...d.settings, rhythm: { ...base.settings.rhythm, ...(d.settings || {}).rhythm } }, ai: { ...base.ai, ...d.ai } };
+    return sanitize({ ...base, ...d, settings: { ...base.settings, ...d.settings, rhythm: { ...base.settings.rhythm, ...(d.settings || {}).rhythm } }, ai: { ...base.ai, ...d.ai } });
   } catch (e) {
     return defaults();
   }
@@ -79,7 +145,7 @@ export function restore(text) {
   if (!j || j.app !== 'hibi' || !j.data || !Array.isArray(j.data.events)) throw new Error('not a hibi backup');
   const base = defaults();
   const d = j.data;
-  return { ...base, ...d, settings: { ...base.settings, ...d.settings, rhythm: { ...base.settings.rhythm, ...(d.settings || {}).rhythm } }, ai: { ...base.ai, ...d.ai } };
+  return sanitize({ ...base, ...d, settings: { ...base.settings, ...d.settings, rhythm: { ...base.settings.rhythm, ...(d.settings || {}).rhythm } }, ai: { ...base.ai, ...d.ai } });
 }
 
 // ---------- 使い方を見るためのサンプル ----------
